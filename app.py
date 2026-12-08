@@ -41,7 +41,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.4.0"
 SECRET_KEY_FILE = os.path.join(BASE_DIR, ".secret_key")
 
 
@@ -854,6 +854,18 @@ def create_app(test_config: dict | None = None) -> Flask:
             if confirmed:
                 app.logger.info("Auto-confirmed %s previously paid ticket(s).", confirmed)
 
+    try:
+        startup_settings = store.read().get("settings", {})
+        startup_token = bool(startup_settings.get("cfb_token"))
+        startup_sandbox = bool(startup_settings.get("cfb_sandbox", not startup_token))
+        app.logger.info(
+            "Payment mode: %s%s",
+            "CFB sandbox" if startup_sandbox else "live CFB gateway",
+            "" if not startup_token else " (token configured)",
+        )
+    except StorageError:
+        pass
+
     if not os.environ.get("SECRET_KEY"):
         app.logger.warning(
             "SECRET_KEY is not set; using the persisted key in %s. "
@@ -1445,9 +1457,14 @@ def register_user_routes(app: Flask) -> None:
                 settings.get("cfb_base_url"),
                 exc,
             )
+            if app.config["ALLOW_DEMO_PAYMENTS"]:
+                flash(
+                    "The CFB gateway could not be reached, so the sandbox payment page was opened instead.",
+                    "warning",
+                )
+                return redirect(url_for("cfb_checkout", booking_id=booking_id))
             flash(
-                "The CFB gateway could not be reached. Check the gateway URL in "
-                "Admin → CFB Settings, or switch to Sandbox mode to test the flow.",
+                "The CFB gateway could not be reached. Please try again shortly or contact the cinema.",
                 "danger",
             )
             return redirect(url_for("pay_page", booking_id=booking_id))
@@ -1467,7 +1484,7 @@ def register_user_routes(app: Flask) -> None:
 
         settings = db_settings()
         has_token = bool(settings.get("cfb_token"))
-        if not settings.get("cfb_sandbox", not has_token) or not app.config["ALLOW_DEMO_PAYMENTS"]:
+        if not app.config["ALLOW_DEMO_PAYMENTS"]:
             flash("Sandbox payments are disabled. Use the live gateway or contact the cinema.", "warning")
             return redirect(url_for("pay_page", booking_id=booking_id))
 

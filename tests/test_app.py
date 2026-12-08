@@ -690,7 +690,7 @@ def test_csrf_without_cookies_explains_the_problem(app):
 def test_healthz_reports_build_and_session_config(client):
     data = client.get("/healthz").get_json()
     assert data["status"] == "ok"
-    assert data["version"] == "2.3.0"
+    assert data["version"] == "2.4.0"
     assert data["auto_confirm_tickets"] is True
     assert data["session_lifetime_days"] == 30
     assert data["remember_lifetime_days"] == 365
@@ -745,3 +745,26 @@ def test_admin_settings_can_switch_to_sandbox(app, client):
     )
     assert response.status_code == 302
     assert read_db(app)["settings"]["cfb_sandbox"] is True
+
+
+def test_gateway_failure_falls_back_to_sandbox(app, client):
+    from app import db_update_settings
+
+    signup(client)
+    response = create_booking(client, quantity=1)
+    booking_id = response.headers["Location"].rsplit("/", 1)[-1]
+    with app.app_context():
+        db_update_settings(
+            cfb_token="test-token",
+            cfb_base_url="http://127.0.0.1:9",
+            cfb_sandbox=False,
+        )
+
+    csrf = get_csrf(client, f"/pay/{booking_id}")
+    start = client.post(f"/pay/{booking_id}/start", data={"csrf_token": csrf})
+    assert start.status_code == 302
+    assert start.headers["Location"].endswith(f"/pay/{booking_id}/cfb")
+
+    page = client.get(f"/pay/{booking_id}/cfb")
+    assert page.status_code == 200
+    assert b"CFB Sandbox" in page.data

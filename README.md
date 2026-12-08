@@ -106,7 +106,7 @@ Admins choose the payment mode in **Admin → CFB Settings**:
 | **CFB Sandbox** | The app opens its own checkout page (`/pay/<booking>/cfb`). Any valid test card works — use `4242 4242 4242 4242`, a future expiry and any 3-digit CVC. The ticket is confirmed immediately and no money is charged. |
 | **Live CFB Gateway** | The app calls `GET <base>/api/pay/initiate`, redirects the customer to the returned payment page, then verifies with `GET <base>/api/pay/verify` before confirming the ticket. Requires a reachable base URL and a valid token. |
 
-The default is Sandbox when no token is configured. When you save Live mode the app probes the base URL and warns you if it returns an error, so an expired tunnel or Replit URL is obvious immediately. A successful payment confirms the ticket automatically; staff then scan the code in **Admin → Verify Ticket** and mark it used at the entrance.
+The default is Sandbox when no token is configured. When you save Live mode the app probes the base URL and warns you if it returns an error, so an expired tunnel or Replit URL is obvious immediately. If a live payment attempt cannot reach the gateway and `ALLOW_DEMO_PAYMENTS=1`, the app opens the sandbox checkout automatically instead of leaving the booking pending. A successful payment confirms the ticket automatically; staff then scan the code in **Admin → Verify Ticket** and mark it used at the entrance.
 
 ## Data storage
 
@@ -180,7 +180,7 @@ tests/                 Pytest suite
 
 ### Confirm you are running the current build
 
-Open `/healthz`. A current build returns `"version": "2.3.0"` together with the session and ticket settings. The footer also shows `v2.3.0`. If `/healthz` is missing or the version is older, an old process is still running: stop it and start the app again.
+Open `/healthz`. A current build returns `"version": "2.4.0"` together with the session and ticket settings. The footer also shows `v2.4.0`. If `/healthz` is missing or the version is older, an old process is still running: stop it and start the app again.
 
 ### "400 session expired" on login or admin forms
 
@@ -203,7 +203,7 @@ If it still happens:
 
 ### The CFB payment page does not open
 
-Check **Admin → CFB Settings**. If the mode is Live, the saved base URL must be reachable; an expired Replit/tunnel URL returns 404 and the app shows a warning when you save it. Switch to **CFB Sandbox** to run the full pay → confirm → verify flow without an external gateway, or paste a live gateway URL and token.
+Check **Admin → CFB Settings**. If the mode is Live, the saved base URL must be reachable; an expired Replit/tunnel URL returns 404 and the app shows a warning when you save it. With `ALLOW_DEMO_PAYMENTS=1` an unreachable gateway falls back to the sandbox checkout automatically, so the booking can still be paid and confirmed. Switch to **CFB Sandbox** to always use the built-in checkout, or paste a live gateway URL and token.
 
 ### "Your Browser Blocked the Login Cookie"
 
