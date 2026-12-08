@@ -1,0 +1,183 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Add Movie{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <a href="{{ url_for('admin_movies') }}" style="color:var(--gray);font-size:0.85rem;">← Back to Movies</a>
+    <h1 class="page-title" style="margin-top:0.25rem;">Add New Movie</h1>
+  </div>
+</div>
+
+<div class="card" style="max-width:900px;">
+  <div class="card-body">
+    <form method="POST" action="{{ url_for('admin_add_movie') }}" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Title <span style="color:var(--danger);">*</span></label>
+          <input class="form-control" type="text" name="title" value="{{ form.get('title','') }}" placeholder="Movie title" required autofocus>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Genre <span style="color:var(--danger);">*</span></label>
+          <input class="form-control" type="text" name="genre" value="{{ form.get('genre','') }}" placeholder="e.g. Action, Drama, Sci-Fi" required>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Duration</label>
+          <input class="form-control" type="text" name="duration" value="{{ form.get('duration','') }}" placeholder="e.g. 2h 15m">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Release Date</label>
+          <input class="form-control" type="date" name="release_date" value="{{ form.get('release_date','') }}">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Description</label>
+        <textarea class="form-control" name="description" rows="4" placeholder="Movie synopsis...">{{ form.get('description','') }}</textarea>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Director</label>
+          <input class="form-control" type="text" name="director" value="{{ form.get('director','') }}" placeholder="Director name">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Cast</label>
+          <input class="form-control" type="text" name="cast" value="{{ form.get('cast','') }}" placeholder="Actor 1, Actor 2, ...">
+        </div>
+      </div>
+
+      <!-- Poster Upload -->
+      <div class="form-group">
+        <label class="form-label">Movie Poster</label>
+
+        <!-- Drop Zone -->
+        <div id="dropZone"
+          style="border:2px dashed var(--border);border-radius:10px;padding:2rem 1rem;text-align:center;cursor:pointer;transition:all 0.2s;position:relative;background:var(--bg3);">
+          <div id="dropPlaceholder">
+            <div style="font-size:2.5rem;margin-bottom:0.5rem;">🖼</div>
+            <div style="font-weight:600;margin-bottom:0.25rem;">Click or drag & drop a poster</div>
+            <div style="font-size:0.8rem;color:var(--gray);">PNG, JPG, JPEG, WebP, GIF · Max 5 MB</div>
+          </div>
+          <img id="posterPreview" src="" alt="Preview"
+            style="display:none;max-height:220px;max-width:160px;border-radius:8px;object-fit:cover;margin:0 auto;">
+          <div id="clearBtn"
+            style="display:none;position:absolute;top:0.5rem;right:0.5rem;background:var(--danger);color:white;border:none;border-radius:50%;width:26px;height:26px;cursor:pointer;font-size:0.9rem;line-height:26px;text-align:center;">✕</div>
+        </div>
+        <input type="file" id="posterFile" name="poster_file" accept="image/*"
+          style="display:none;">
+
+        <!-- URL fallback -->
+        <div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.75rem;">
+          <div style="flex:1;height:1px;background:var(--border);"></div>
+          <span style="font-size:0.75rem;color:var(--gray2);white-space:nowrap;">or paste a URL instead</span>
+          <div style="flex:1;height:1px;background:var(--border);"></div>
+        </div>
+        <input class="form-control" type="url" name="poster_url" id="posterUrl"
+          value="{{ form.get('poster_url','') }}"
+          placeholder="https://example.com/poster.jpg"
+          style="margin-top:0.75rem;">
+        <p class="form-hint">Uploaded file takes priority over the URL if both are provided.</p>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Trailer URL</label>
+        <input class="form-control" type="url" name="trailer_url" value="{{ form.get('trailer_url','') }}" placeholder="https://youtube.com/watch?v=...">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Rating (0–10)</label>
+          <input class="form-control" type="number" name="rating" value="{{ form.get('rating','7.5') }}" min="0" max="10" step="0.1">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Ticket Price (BRAD)</label>
+          <input class="form-control" type="number" name="ticket_price" value="{{ form.get('ticket_price','12.00') }}" min="0" step="0.50">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Available Seats</label>
+          <input class="form-control" type="number" name="available_seats" value="{{ form.get('available_seats','100') }}" min="0">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <select class="form-control" name="status">
+            <option value="published" {% if form.get('status','published')=='published' %}selected{% endif %}>Published</option>
+            <option value="hidden" {% if form.get('status')=='hidden' %}selected{% endif %}>Hidden</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;gap:1rem;margin-top:0.5rem;">
+        <button type="submit" class="btn btn-primary btn-lg">Add Movie</button>
+        <a href="{{ url_for('admin_movies') }}" class="btn btn-ghost btn-lg">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+  const dropZone    = document.getElementById("dropZone");
+  const preview     = document.getElementById("posterPreview");
+  const placeholder = document.getElementById("dropPlaceholder");
+  const clearBtn    = document.getElementById("clearBtn");
+  const fileInput   = document.getElementById("posterFile");
+
+  function showPreview(src) {
+    preview.src           = src;
+    preview.style.display = "block";
+    placeholder.style.display = "none";
+    clearBtn.style.display    = "flex";
+    dropZone.style.border     = "2px dashed var(--red)";
+  }
+
+  function clearPoster(e) {
+    e.stopPropagation();
+    fileInput.value        = "";
+    preview.src            = "";
+    preview.style.display  = "none";
+    placeholder.style.display = "block";
+    clearBtn.style.display = "none";
+    dropZone.style.border  = "2px dashed var(--border)";
+  }
+
+  function previewPoster(input) {
+    if (input.files && input.files[0]) {
+      const reader = new FileReader();
+      reader.onload = e => showPreview(e.target.result);
+      reader.readAsDataURL(input.files[0]);
+    }
+  }
+
+  function previewUrl(url) {
+    if (url && url.startsWith("http")) showPreview(url);
+    else if (!fileInput.files.length) clearPoster({ stopPropagation: ()=>{} });
+  }
+
+  dropZone.addEventListener("click", () => fileInput.click());
+  clearBtn.addEventListener("click", clearPoster);
+  fileInput.addEventListener("change", () => previewPoster(fileInput));
+  document.getElementById("posterUrl").addEventListener("input", e => previewUrl(e.target.value));
+
+  // Drag & drop
+  dropZone.addEventListener("dragover",  e => { e.preventDefault(); dropZone.style.borderColor = "var(--red)"; });
+  dropZone.addEventListener("dragleave", e => { dropZone.style.borderColor = "var(--border)"; });
+  dropZone.addEventListener("drop", e => {
+    e.preventDefault();
+    dropZone.style.borderColor = "var(--border)";
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith("image/")) {
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      fileInput.files = dt.files;
+      previewPoster(fileInput);
+    }
+  });
+
+  // Show existing URL on load
+  const existingUrl = document.getElementById("posterUrl").value;
+  if (existingUrl) previewUrl(existingUrl);
+</script>
+{% endblock %}

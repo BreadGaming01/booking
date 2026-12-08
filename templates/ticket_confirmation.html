@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Ticket — {{ booking.booking_id }}{% endblock %}
+{% block content %}
+<div class="ticket-container">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;">
+    <a href="{{ url_for('my_tickets') }}" style="color:var(--gray);font-size:0.85rem;">← My Tickets</a>
+    <div style="display:flex;gap:0.5rem;">
+      <button type="button" data-action="print" class="btn btn-ghost btn-sm no-print">🖨 Print</button>
+      <button type="button" data-action="download-ticket" class="btn btn-primary btn-sm no-print">⬇ Download</button>
+    </div>
+  </div>
+
+  <div class="ticket" id="ticketContent">
+    <div class="ticket-header">
+      <div class="ticket-logo">🎬 CHADDINOX</div>
+      <div class="ticket-subtitle">CINEMA TICKET · OFFICIAL</div>
+    </div>
+    <div class="ticket-body">
+      <div class="ticket-movie">{{ booking.title }}</div>
+      <div style="font-size:0.8rem;color:#aaa;">{{ booking.genre }} · {{ booking.duration }}</div>
+      {% if booking.director %}
+      <div style="font-size:0.8rem;color:#aaa;">Directed by {{ booking.director }}</div>
+      {% endif %}
+
+      <div class="ticket-divider">BOOKING DETAILS</div>
+
+      <div class="ticket-grid">
+        <div>
+          <div class="ticket-field-label">Customer Name</div>
+          <div class="ticket-field-value">{{ booking.customer_name }}</div>
+        </div>
+        <div>
+          <div class="ticket-field-label">Contact</div>
+          <div class="ticket-field-value">{{ booking.contact_number }}</div>
+        </div>
+        <div>
+          <div class="ticket-field-label">Tickets</div>
+          <div class="ticket-field-value">{{ booking.quantity }}</div>
+        </div>
+        <div>
+          <div class="ticket-field-label">Subtotal</div>
+          <div class="ticket-field-value">{{ "%.2f"|format(booking.get('subtotal', booking.total_amount)) }} BRAD</div>
+        </div>
+        {% if booking.get('discount_amount', 0) > 0 %}
+        <div>
+          <div class="ticket-field-label">Coupon</div>
+          <div class="ticket-field-value" style="color:var(--success);">{{ booking.coupon_code }}</div>
+        </div>
+        <div>
+          <div class="ticket-field-label">Discount</div>
+          <div class="ticket-field-value" style="color:var(--success);">− {{ "%.2f"|format(booking.discount_amount) }} BRAD</div>
+        </div>
+        {% endif %}
+        <div>
+          <div class="ticket-field-label">Total Paid</div>
+          <div class="ticket-field-value" style="color:#e50914;font-size:1rem;">{{ "%.2f"|format(booking.total_amount) }} BRAD</div>
+        </div>
+        <div>
+          <div class="ticket-field-label">Booking Date</div>
+          <div class="ticket-field-value">{{ booking.booking_time[:10] }}</div>
+        </div>
+        <div>
+          <div class="ticket-field-label">Booking Time</div>
+          <div class="ticket-field-value">{{ booking.booking_time[11:16] }}</div>
+        </div>
+      </div>
+
+      <div class="ticket-divider">VERIFICATION</div>
+
+      <div class="ticket-code">
+        <div style="font-size:0.72rem;color:#aaa;letter-spacing:1px;text-transform:uppercase;margin-bottom:0.4rem;">Booking ID</div>
+        <div class="code" style="font-size:1.1rem;">{{ booking.booking_id }}</div>
+        <div style="height:0.5rem;"></div>
+        <div style="font-size:0.72rem;color:#aaa;letter-spacing:1px;text-transform:uppercase;margin-bottom:0.4rem;">Verification Code</div>
+        <div class="code">{{ booking.verification_code }}</div>
+        <div style="font-size:0.72rem;color:#666;margin-top:0.5rem;">Show this code at the cinema counter</div>
+      </div>
+    </div>
+
+    <div class="ticket-status">
+      {% if booking.verification_status == 'pending' %}
+        <span class="badge badge-yellow" style="font-size:0.85rem;">⏳ Pending Verification</span>
+      {% elif booking.verification_status == 'verified' %}
+        <span class="badge badge-green" style="font-size:0.85rem;">✓ Verified — Ready to Use</span>
+      {% elif booking.verification_status == 'used' %}
+        <span class="badge badge-blue" style="font-size:0.85rem;">✔ Ticket Used</span>
+      {% elif booking.verification_status == 'cancelled' %}
+        <span class="badge badge-red" style="font-size:0.85rem;">✕ Cancelled</span>
+      {% elif booking.verification_status == 'rejected' %}
+        <span class="badge badge-red" style="font-size:0.85rem;">✕ Rejected</span>
+      {% endif %}
+    </div>
+
+    <div class="ticket-footer no-print">
+      <a href="{{ url_for('my_tickets') }}" class="btn btn-ghost btn-sm">All Tickets</a>
+    </div>
+  </div>
+
+  <p style="text-align:center;color:var(--gray2);font-size:0.75rem;margin-top:1rem;">
+    Present this ticket at the cinema entrance. Valid for {{ booking.quantity }} seat(s).
+  </p>
+</div>
+{% endblock %}

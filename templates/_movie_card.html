@@ -1,0 +1,26 @@
+<div class="movie-card">
+  <div class="movie-poster">
+    {% if movie.poster_url %}
+    <img src="{{ movie.poster_url }}" alt="{{ movie.title }}" loading="lazy" referrerpolicy="no-referrer">
+    {% else %}
+    <div class="movie-poster-placeholder">🎬</div>
+    {% endif %}
+    <span class="movie-badge">{{ movie.genre }}</span>
+    <span class="movie-rating">★ {{ movie.rating }}</span>
+  </div>
+  <div class="movie-info">
+    <div class="movie-title">{{ movie.title }}</div>
+    <div class="movie-meta">
+      <span>🕐 {{ movie.duration }}</span>
+      {% if movie.release_date %}<span>📅 {{ movie.release_date[:7] }}</span>{% endif %}
+    </div>
+    {% if movie.ticket_price > 0 %}
+    <div class="movie-price">{{ "%.2f"|format(movie.ticket_price) }} BRAD</div>
+    {% else %}
+    <div class="movie-price text-success">Free</div>
+    {% endif %}
+    <div class="movie-actions">
+      <a href="{{ url_for('movie_details', movie_id=movie.id) }}" class="btn btn-primary btn-sm w-100">Book Now</a>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,143 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Verify Ticket{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">✅ Ticket Verification</h1>
+    <p class="page-subtitle">Enter a Booking ID or Verification Code to look up a ticket</p>
+  </div>
+</div>
+
+<div class="verify-container" style="max-width:700px;margin:0;">
+  <div class="card mb-3">
+    <div class="card-header">🔍 Search Ticket</div>
+    <div class="card-body">
+      <form method="POST" action="{{ url_for('admin_verify_ticket') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+          <label class="form-label">Booking ID or Verification Code</label>
+          <div class="verify-input-group">
+            <input class="form-control" type="text" name="code"
+              placeholder="e.g. CHX-8F4K92L or ABCD123456"
+              value="{{ request.form.get('code', '') }}"
+              autofocus autocomplete="off" style="text-transform:uppercase;letter-spacing:1px;">
+            <button type="submit" name="action" value="search" class="btn btn-primary">Look Up</button>
+          </div>
+          <p class="form-hint">Case insensitive. You can use either the Booking ID (CHX-XXXXXXX) or the 10-character Verification Code.</p>
+        </div>
+
+        {% if booking %}
+        <div class="verify-result">
+          <div class="verify-result-header">
+            🎟 Booking Found
+            {% if booking.payment_status == 'paid' %}
+              <span class="badge badge-green">💳 Paid</span>
+            {% else %}
+              <span class="badge badge-yellow">💳 Payment pending</span>
+            {% endif %}
+            {% if booking.verification_status == 'pending' %}
+              <span class="badge badge-yellow">⏳ Pending</span>
+            {% elif booking.verification_status == 'verified' %}
+              <span class="badge badge-green">✓ Verified</span>
+            {% elif booking.verification_status == 'used' %}
+              <span class="badge badge-blue">✔ Used</span>
+            {% elif booking.verification_status == 'cancelled' %}
+              <span class="badge badge-red">✕ Cancelled</span>
+            {% elif booking.verification_status == 'rejected' %}
+              <span class="badge badge-red">✕ Rejected</span>
+            {% endif %}
+          </div>
+          <div class="verify-result-body">
+            <div class="ticket-grid" style="gap:0.75rem;margin-bottom:1rem;">
+              <div>
+                <div class="ticket-field-label">Movie</div>
+                <div class="ticket-field-value">{{ booking.title }}</div>
+              </div>
+              <div>
+                <div class="ticket-field-label">Genre / Duration</div>
+                <div class="ticket-field-value">{{ booking.genre }} · {{ booking.duration }}</div>
+              </div>
+              <div>
+                <div class="ticket-field-label">Customer</div>
+                <div class="ticket-field-value">{{ booking.full_name }}</div>
+              </div>
+              <div>
+                <div class="ticket-field-label">Email</div>
+                <div class="ticket-field-value">{{ booking.email }}</div>
+              </div>
+              <div>
+                <div class="ticket-field-label">Contact</div>
+                <div class="ticket-field-value">{{ booking.contact_number }}</div>
+              </div>
+              <div>
+                <div class="ticket-field-label">Tickets</div>
+                <div class="ticket-field-value">{{ booking.quantity }}</div>
+              </div>
+              <div>
+                <div class="ticket-field-label">Total Amount</div>
+                <div class="ticket-field-value" style="color:var(--red);">{{ "%.2f"|format(booking.total_amount) }} BRAD</div>
+              </div>
+              <div>
+                <div class="ticket-field-label">Booking Date</div>
+                <div class="ticket-field-value">{{ booking.booking_time[:16] }}</div>
+              </div>
+              <div>
+                <div class="ticket-field-label">Booking ID</div>
+                <div class="ticket-field-value" style="color:var(--red);font-family:monospace;">{{ booking.booking_id }}</div>
+              </div>
+              <div>
+                <div class="ticket-field-label">Verification Code</div>
+                <div class="ticket-field-value" style="color:var(--red);font-family:monospace;">{{ booking.verification_code }}</div>
+              </div>
+            </div>
+
+            {% if booking.payment_status != 'paid' %}
+            <div class="inline-note">
+              This booking has not been paid for, so the ticket cannot be verified or used. It can still be rejected.
+            </div>
+            {% endif %}
+            {% if booking.verification_status not in ['used', 'cancelled', 'rejected'] %}
+            <div class="verify-actions">
+              {% if booking.payment_status == 'paid' %}
+              <button type="submit" name="action" value="verify" class="btn btn-success">
+                ✓ Verify Ticket
+              </button>
+              <button type="submit" name="action" value="use" class="btn btn-blue">
+                ✔ Mark as Used
+              </button>
+              {% endif %}
+              <button type="submit" name="action" value="reject" class="btn btn-danger"
+                data-confirm="Reject this ticket?">
+                ✕ Reject
+              </button>
+            </div>
+            {% else %}
+            <div style="background:var(--bg3);border-radius:8px;padding:0.75rem 1rem;font-size:0.85rem;color:var(--gray);">
+              This ticket has already been {{ booking.verification_status }}. No further actions available.
+            </div>
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+      </form>
+    </div>
+  </div>
+
+  <!-- Quick Stats -->
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;">
+    <div class="stat-card" style="text-align:center;">
+      <div style="font-size:1.5rem;font-weight:800;color:var(--warning);">⏳</div>
+      <div style="font-size:0.8rem;color:var(--gray);">Pending tickets await verification at the counter</div>
+    </div>
+    <div class="stat-card" style="text-align:center;">
+      <div style="font-size:1.5rem;font-weight:800;color:var(--success);">✓</div>
+      <div style="font-size:0.8rem;color:var(--gray);">Verified tickets allow cinema entry</div>
+    </div>
+    <div class="stat-card" style="text-align:center;">
+      <div style="font-size:1.5rem;font-weight:800;color:var(--info);">✔</div>
+      <div style="font-size:0.8rem;color:var(--gray);">Used tickets have completed entry</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="dashboard-layout">
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">Main</div>
+      <a href="{{ url_for('dashboard') }}" class="{% if request.endpoint=='dashboard' %}active{% endif %}">
+        <span class="icon">🏠</span> Dashboard
+      </a>
+      <a href="{{ url_for('home') }}"><span class="icon">🎬</span> Browse Movies</a>
+      <a href="{{ url_for('my_tickets') }}" class="{% if request.endpoint=='my_tickets' %}active{% endif %}">
+        <span class="icon">🎟</span> My Tickets
+      </a>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">Account</div>
+      <a href="{{ url_for('profile') }}" class="{% if request.endpoint=='profile' %}active{% endif %}">
+        <span class="icon">👤</span> Profile
+      </a>
+      <a href="{{ url_for('contact') }}"><span class="icon">📬</span> Support</a>
+      <form method="POST" action="{{ url_for('logout') }}" class="sidebar-logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="sidebar-link"><span class="icon">🚪</span> Logout</button>
+        </form>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">👋 Welcome, {{ user.full_name.split()[0] }}!</h1>
+        <p class="page-subtitle">Here's what's happening with your account</p>
+      </div>
+      <a href="{{ url_for('home') }}" class="btn btn-primary">Browse Movies</a>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-icon">🎟</div>
+        <div class="stat-value" data-animate="{{ total_bookings }}">{{ total_bookings }}</div>
+        <div class="stat-label">Total Bookings</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">{{ "{:,.0f}".format(total_spent) }}</div>
+        <div class="stat-label">BRAD Spent</div>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header">
+        🎟 Recent Bookings
+        <a href="{{ url_for('my_tickets') }}" class="section-link" style="font-size:0.8rem;">View All →</a>
+      </div>
+      {% if bookings %}
+      <div class="table-wrapper" style="border:none;border-radius:0;">
+        <table>
+          <thead>
+            <tr><th>Movie</th><th>Booking ID</th><th>Qty</th><th>Amount</th><th>Status</th><th>Action</th></tr>
+          </thead>
+          <tbody>
+            {% for b in bookings %}
+            <tr>
+              <td>
+                <div style="display:flex;align-items:center;gap:0.5rem;">
+                  {% if b.poster_url %}
+                  <img src="{{ b.poster_url }}" style="width:32px;height:44px;object-fit:cover;border-radius:4px;">
+                  {% endif %}
+                  <div>
+                    <div style="font-weight:600;">{{ b.title }}</div>
+                    <div style="font-size:0.75rem;color:var(--gray);">{{ b.genre }}</div>
+                  </div>
+                </div>
+              </td>
+              <td><code style="font-size:0.78rem;color:var(--red);">{{ b.booking_id }}</code></td>
+              <td>{{ b.quantity }}</td>
+              <td style="font-weight:600;">{{ "%.2f"|format(b.total_amount) }} BRAD</td>
+              <td>
+                {% if b.verification_status == 'pending' %}<span class="badge badge-yellow">Pending</span>
+                {% elif b.verification_status == 'verified' %}<span class="badge badge-green">Verified</span>
+                {% elif b.verification_status == 'used' %}<span class="badge badge-blue">Used</span>
+                {% elif b.verification_status == 'cancelled' %}<span class="badge badge-red">Cancelled</span>
+                {% else %}<span class="badge badge-gray">{{ b.verification_status }}</span>{% endif %}
+              </td>
+              <td><a href="{{ url_for('ticket_confirmation', booking_id=b.booking_id) }}" class="btn btn-ghost btn-sm">View</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <div class="empty-icon">🎬</div>
+        <h3>No bookings yet</h3>
+        <p>Browse movies and book your first ticket!</p>
+        <a href="{{ url_for('home') }}" class="btn btn-primary">Browse Movies</a>
+      </div>
+      {% endif %}
+    </div>
+
+    <div>
+      <div class="section-header" style="margin-bottom:1rem;">
+        <h2 class="section-title">🔥 Trending Movies</h2>
+        <a href="{{ url_for('home') }}" class="section-link">Browse All →</a>
+      </div>
+      <div class="movies-grid">
+        {% for movie in movies %}{% include "_movie_card.html" %}{% endfor %}
+      </div>
+    </div>
+  </main>
+</div>
+{% endblock %}

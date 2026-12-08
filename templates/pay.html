@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Payment — {{ booking.booking_id }}{% endblock %}
+{% block content %}
+<div class="pay-container">
+  <div class="pay-intro">
+    <div class="hero-badge">💳 Secure Payment</div>
+    <h1>Complete Your Booking</h1>
+    <p class="muted-small">Currency: <strong class="text-red">BRAD</strong>{% if cfb_configured %} · via CFB Payment Gateway{% endif %}</p>
+  </div>
+
+  <div class="pay-card">
+    <div class="pay-header">
+      <div class="pay-label">Amount Due</div>
+      <div class="pay-amount">{{ "%.2f"|format(booking.total_amount) }}</div>
+      <div class="pay-currency">BRAD · {{ booking.quantity }} ticket(s)</div>
+    </div>
+    <div class="pay-body">
+      <div class="pay-row">
+        <span class="label">Movie</span>
+        <span class="value">{{ booking.title }}</span>
+      </div>
+      <div class="pay-row">
+        <span class="label">Booking ID</span>
+        <span class="value text-red">{{ booking.booking_id }}</span>
+      </div>
+      <div class="pay-row">
+        <span class="label">Tickets</span>
+        <span class="value">{{ booking.quantity }} × {{ "%.2f"|format(booking.ticket_price) }} BRAD</span>
+      </div>
+      {% if booking.get('discount_amount', 0) > 0 %}
+      <div class="pay-row">
+        <span class="label text-success">Coupon ({{ booking.coupon_code }})</span>
+        <span class="value text-success">− {{ "%.2f"|format(booking.discount_amount) }} BRAD</span>
+      </div>
+      {% endif %}
+      <div class="pay-row pay-row-total">
+        <span class="label">Total</span>
+        <span class="value text-red">{{ "%.2f"|format(booking.total_amount) }} BRAD</span>
+      </div>
+    </div>
+
+    <div class="pay-actions">
+      {% if cfb_configured %}
+        <div class="notice notice-info">
+          <span class="notice-icon">🔒</span>
+          <div>
+            <div class="notice-title">Redirecting to CFB</div>
+            <div class="notice-text">You will be sent to the CFB secure payment page to complete your BRAD payment.</div>
+          </div>
+        </div>
+        <form method="POST" action="{{ url_for('payment_start', booking_id=booking.booking_id) }}" data-busy>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-primary w-100 btn-lg">💳 Pay {{ "%.2f"|format(booking.total_amount) }} BRAD via CFB</button>
+        </form>
+      {% elif demo_allowed %}
+        <div class="notice notice-warning">
+          <span class="notice-icon">⚠️</span>
+          <div>
+            <div class="notice-title text-warning">Demo payments are enabled</div>
+            <div class="notice-text">No payment provider is configured, so this button simulates a successful payment. Add a CFB token in Admin → CFB Settings to take real payments.</div>
+          </div>
+        </div>
+        <form method="POST" action="{{ url_for('payment_demo', booking_id=booking.booking_id) }}" data-busy>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-primary w-100 btn-lg">✓ Simulate Payment (Demo)</button>
+        </form>
+      {% else %}
+        <div class="notice notice-danger">
+          <span class="notice-icon">⚠️</span>
+          <div>
+            <div class="notice-title">Payments are temporarily unavailable</div>
+            <div class="notice-text">Please contact the cinema with booking ID <strong>{{ booking.booking_id }}</strong>.</div>
+          </div>
+        </div>
+      {% endif %}
+      <a href="{{ url_for('my_tickets') }}" class="btn btn-ghost w-100 pay-cancel">Cancel</a>
+    </div>
+  </div>
+  <p class="pay-footnote">
+    Your seats are held while payment is pending. Unpaid bookings are released automatically.
+  </p>
+</div>
+{% endblock %}
+{% block footer %}{% endblock %}

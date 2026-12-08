@@ -1,0 +1,197 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Edit — {{ movie.title }}{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <a href="{{ url_for('admin_movies') }}" style="color:var(--gray);font-size:0.85rem;">← Back to Movies</a>
+    <h1 class="page-title" style="margin-top:0.25rem;">Edit Movie</h1>
+  </div>
+  <form method="POST" action="{{ url_for('admin_delete_movie', movie_id=movie.id) }}"
+    data-confirm="Delete '{{ movie.title }}'? This cannot be undone.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-danger btn-sm">Delete Movie</button>
+  </form>
+</div>
+
+<div class="card" style="max-width:900px;">
+  <div class="card-body">
+    <form method="POST" action="{{ url_for('admin_edit_movie', movie_id=movie.id) }}" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Title</label>
+          <input class="form-control" type="text" name="title" value="{{ movie.title }}" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Genre</label>
+          <input class="form-control" type="text" name="genre" value="{{ movie.genre }}" required>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Duration</label>
+          <input class="form-control" type="text" name="duration" value="{{ movie.duration }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Release Date</label>
+          <input class="form-control" type="date" name="release_date" value="{{ movie.release_date or '' }}">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Description</label>
+        <textarea class="form-control" name="description" rows="4">{{ movie.description }}</textarea>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Director</label>
+          <input class="form-control" type="text" name="director" value="{{ movie.director }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Cast</label>
+          <input class="form-control" type="text" name="cast" value="{{ movie.cast }}">
+        </div>
+      </div>
+
+      <!-- Poster Upload -->
+      <div class="form-group">
+        <label class="form-label">Movie Poster</label>
+
+        <!-- Current poster -->
+        {% if movie.poster_url %}
+        <div id="currentPosterWrap" style="margin-bottom:0.75rem;display:flex;align-items:center;gap:1rem;padding:0.75rem;background:var(--bg3);border-radius:8px;">
+          <img id="currentPoster" src="{{ movie.poster_url }}" alt="Current poster"
+            style="height:90px;width:60px;object-fit:cover;border-radius:6px;">
+          <div>
+            <div style="font-size:0.8rem;font-weight:600;margin-bottom:0.25rem;">Current Poster</div>
+            <div style="font-size:0.75rem;color:var(--gray);word-break:break-all;max-width:340px;">{{ movie.poster_url[:60] }}{% if movie.poster_url|length > 60 %}…{% endif %}</div>
+          </div>
+        </div>
+        {% endif %}
+
+        <!-- Drop Zone -->
+        <div id="dropZone"
+          style="border:2px dashed var(--border);border-radius:10px;padding:2rem 1rem;text-align:center;cursor:pointer;transition:all 0.2s;position:relative;background:var(--bg3);">
+          <div id="dropPlaceholder">
+            <div style="font-size:2.5rem;margin-bottom:0.5rem;">📤</div>
+            <div style="font-weight:600;margin-bottom:0.25rem;">Upload a new poster</div>
+            <div style="font-size:0.8rem;color:var(--gray);">Click or drag & drop · PNG, JPG, JPEG, WebP, GIF · Max 5 MB</div>
+            <div style="font-size:0.75rem;color:var(--gray2);margin-top:0.3rem;">Replaces the current poster</div>
+          </div>
+          <img id="newPreview" src="" alt="New poster"
+            style="display:none;max-height:220px;max-width:160px;border-radius:8px;object-fit:cover;margin:0 auto;">
+          <div id="clearBtn"
+            style="display:none;position:absolute;top:0.5rem;right:0.5rem;background:var(--danger);color:white;border-radius:50%;width:26px;height:26px;cursor:pointer;font-size:0.9rem;line-height:26px;text-align:center;">✕</div>
+        </div>
+        <input type="file" id="posterFile" name="poster_file" accept="image/*"
+          style="display:none;">
+
+        <!-- URL fallback -->
+        <div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.75rem;">
+          <div style="flex:1;height:1px;background:var(--border);"></div>
+          <span style="font-size:0.75rem;color:var(--gray2);white-space:nowrap;">or update the URL directly</span>
+          <div style="flex:1;height:1px;background:var(--border);"></div>
+        </div>
+        <input class="form-control" type="url" name="poster_url" id="posterUrl"
+          value="{{ movie.poster_url or '' }}"
+          placeholder="https://example.com/poster.jpg"
+          style="margin-top:0.75rem;">
+        <p class="form-hint">Upload a new file above to replace the poster, or edit the URL. Uploaded file takes priority.</p>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Trailer URL</label>
+        <input class="form-control" type="url" name="trailer_url" value="{{ movie.trailer_url or '' }}">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Rating (0–10)</label>
+          <input class="form-control" type="number" name="rating" value="{{ movie.rating }}" min="0" max="10" step="0.1">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Ticket Price (BRAD)</label>
+          <input class="form-control" type="number" name="ticket_price" value="{{ movie.ticket_price }}" min="0" step="0.50">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Available Seats</label>
+          <input class="form-control" type="number" name="available_seats" value="{{ movie.available_seats }}" min="0">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <select class="form-control" name="status">
+            <option value="published" {% if movie.status=='published' %}selected{% endif %}>Published</option>
+            <option value="hidden" {% if movie.status=='hidden' %}selected{% endif %}>Hidden</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;gap:1rem;margin-top:0.5rem;">
+        <button type="submit" class="btn btn-primary btn-lg">Save Changes</button>
+        <a href="{{ url_for('admin_movies') }}" class="btn btn-ghost btn-lg">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+  const dropZone   = document.getElementById("dropZone");
+  const newPreview = document.getElementById("newPreview");
+  const placeholder = document.getElementById("dropPlaceholder");
+  const clearBtn   = document.getElementById("clearBtn");
+  const fileInput  = document.getElementById("posterFile");
+
+  function showNewPreview(src) {
+    newPreview.src = src;
+    newPreview.style.display = "block";
+    placeholder.style.display = "none";
+    clearBtn.style.display = "flex";
+    dropZone.style.border  = "2px dashed var(--red)";
+  }
+
+  function clearNew(e) {
+    e.stopPropagation();
+    fileInput.value = "";
+    newPreview.src  = "";
+    newPreview.style.display  = "none";
+    placeholder.style.display = "block";
+    clearBtn.style.display    = "none";
+    dropZone.style.border     = "2px dashed var(--border)";
+  }
+
+  function previewPoster(input) {
+    if (input.files && input.files[0]) {
+      const reader = new FileReader();
+      reader.onload = e => showNewPreview(e.target.result);
+      reader.readAsDataURL(input.files[0]);
+    }
+  }
+
+  function updateCurrentPreview(url) {
+    const cur = document.getElementById("currentPoster");
+    if (cur && url) cur.src = url;
+  }
+
+  dropZone.addEventListener("click", () => fileInput.click());
+  clearBtn.addEventListener("click", clearNew);
+  fileInput.addEventListener("change", () => previewPoster(fileInput));
+  document.getElementById("posterUrl").addEventListener("input", e => updateCurrentPreview(e.target.value));
+
+  // Drag & drop
+  dropZone.addEventListener("dragover",  e => { e.preventDefault(); dropZone.style.borderColor = "var(--red)"; });
+  dropZone.addEventListener("dragleave", e => { dropZone.style.borderColor = "var(--border)"; });
+  dropZone.addEventListener("drop", e => {
+    e.preventDefault();
+    dropZone.style.borderColor = "var(--border)";
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith("image/")) {
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      fileInput.files = dt.files;
+      previewPoster(fileInput);
+    }
+  });
+</script>
+{% endblock %}

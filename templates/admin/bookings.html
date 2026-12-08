@@ -1,0 +1,81 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Bookings{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">🎟 Booking Management</h1>
+    <p class="page-subtitle">{{ bookings|length }} booking(s) found</p>
+  </div>
+  <a href="{{ url_for('admin_verify_ticket') }}" class="btn btn-primary">✅ Verify Ticket</a>
+</div>
+
+<form class="filter-bar" action="{{ url_for('admin_bookings') }}" method="get">
+  <input type="text" name="q" placeholder="Search by ID, code, movie, user..." value="{{ search }}">
+  <select name="status">
+    <option value="" {% if not status_filter %}selected{% endif %}>All Statuses</option>
+    <option value="pending"   {% if status_filter=='pending' %}selected{% endif %}>Pending</option>
+    <option value="verified"  {% if status_filter=='verified' %}selected{% endif %}>Verified</option>
+    <option value="used"      {% if status_filter=='used' %}selected{% endif %}>Used</option>
+    <option value="cancelled" {% if status_filter=='cancelled' %}selected{% endif %}>Cancelled</option>
+    <option value="rejected"  {% if status_filter=='rejected' %}selected{% endif %}>Rejected</option>
+  </select>
+  <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+  {% if search or status_filter %}<a href="{{ url_for('admin_bookings') }}" class="btn btn-ghost btn-sm">Clear</a>{% endif %}
+</form>
+
+{% if bookings %}
+<div class="table-wrapper">
+  <table>
+    <thead>
+      <tr><th>Booking ID</th><th>Movie</th><th>Customer</th><th>User</th><th>Qty</th><th>Coupon</th><th>Amount</th><th>Payment</th><th>Status</th><th>Date</th></tr>
+    </thead>
+    <tbody>
+      {% for b in bookings %}
+      <tr>
+        <td>
+          <code style="font-size:0.78rem;color:var(--red);">{{ b.booking_id }}</code><br>
+          <span style="font-size:0.7rem;color:var(--gray2);">{{ b.verification_code }}</span>
+        </td>
+        <td style="font-weight:600;font-size:0.85rem;">{{ b.title }}</td>
+        <td>
+          <div style="font-size:0.85rem;">{{ b.customer_name }}</div>
+          <div style="font-size:0.75rem;color:var(--gray);">{{ b.contact_number }}</div>
+        </td>
+        <td style="font-size:0.8rem;color:var(--gray);">@{{ b.username }}</td>
+        <td>{{ b.quantity }}</td>
+        <td>
+          {% if b.get('coupon_code') %}
+          <code style="font-size:0.75rem;color:var(--success);">{{ b.coupon_code }}</code><br>
+          <span style="font-size:0.72rem;color:var(--success);">−{{ "%.2f"|format(b.get('discount_amount',0)) }}</span>
+          {% else %}
+          <span style="color:var(--gray2);">—</span>
+          {% endif %}
+        </td>
+        <td style="font-weight:600;">{{ "%.2f"|format(b.total_amount) }} BRAD</td>
+        <td>
+          {% if b.payment_status == 'paid' %}<span class="badge badge-green">Paid</span>
+          {% else %}<span class="badge badge-yellow">{{ b.payment_status }}</span>{% endif %}
+        </td>
+        <td>
+          {% if b.verification_status == 'pending' %}<span class="badge badge-yellow">Pending</span>
+          {% elif b.verification_status == 'verified' %}<span class="badge badge-green">Verified</span>
+          {% elif b.verification_status == 'used' %}<span class="badge badge-blue">Used</span>
+          {% elif b.verification_status == 'cancelled' %}<span class="badge badge-red">Cancelled</span>
+          {% elif b.verification_status == 'rejected' %}<span class="badge badge-red">Rejected</span>
+          {% endif %}
+        </td>
+        <td style="font-size:0.78rem;color:var(--gray);">{{ b.booking_time[:16] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state">
+  <div class="empty-icon">🎟</div>
+  <h3>No bookings found</h3>
+  <p>{% if search or status_filter %}Try different filters.{% else %}No bookings yet.{% endif %}</p>
+</div>
+{% endif %}
+{% endblock %}

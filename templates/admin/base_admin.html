@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Admin{% endblock %} — Chaddinox Admin</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎛</text></svg>">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+
+<nav class="navbar">
+  <a href="{{ url_for('admin_dashboard') }}" class="navbar-brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 9.5 23 16l-10.5 6.5z" fill="currentColor"/></svg><span class="brand-word">Chadd<span class="brand-accent">inox</span></span>
+    <span class="admin-badge">ADMIN</span>
+  </a>
+  <ul class="navbar-nav" id="navMenu">
+    <li><a href="{{ url_for('home') }}" target="_blank">🌐 View Site</a></li>
+    <li><form method="POST" action="{{ url_for('logout') }}" class="nav-logout"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="nav-link-button danger">Logout</button></form></li>
+  </ul>
+  <button class="hamburger" id="hamburger" aria-label="Menu">
+    <span></span><span></span><span></span>
+  </button>
+</nav>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+  <div class="flash-container">
+    {% for cat, msg in messages %}
+    <div class="flash flash-{{ cat }}">
+      <span>{% if cat=='success' %}✓{% elif cat=='danger' %}✕{% elif cat=='warning' %}⚠{% else %}ℹ{% endif %}</span>
+      {{ msg }}<button class="flash-close">✕</button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endwith %}
+
+<div class="admin-layout">
+  <aside class="admin-sidebar">
+    <div style="padding:0.5rem 1.25rem 1rem;">
+      <div style="font-size:0.75rem;color:var(--gray2);margin-bottom:0.1rem;">Logged in as</div>
+      <div style="font-weight:700;">{{ current_user().full_name }}</div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Overview</div>
+      <a href="{{ url_for('admin_dashboard') }}" class="{% if request.endpoint=='admin_dashboard' %}active{% endif %}">
+        <span class="icon">📊</span> Dashboard
+      </a>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Content</div>
+      <a href="{{ url_for('admin_movies') }}" class="{% if 'movie' in (request.endpoint or '') %}active{% endif %}">
+        <span class="icon">🎬</span> Movies
+      </a>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Operations</div>
+      <a href="{{ url_for('admin_bookings') }}" class="{% if request.endpoint=='admin_bookings' %}active{% endif %}">
+        <span class="icon">🎟</span> Bookings
+      </a>
+      <a href="{{ url_for('admin_verify_ticket') }}" class="{% if request.endpoint=='admin_verify_ticket' %}active{% endif %}">
+        <span class="icon">✅</span> Verify Ticket
+      </a>
+      <a href="{{ url_for('admin_coupons') }}" class="{% if 'coupon' in (request.endpoint or '') %}active{% endif %}">
+        <span class="icon">🏷</span> Coupons
+      </a>
+      <a href="{{ url_for('admin_messages') }}" class="{% if 'message' in (request.endpoint or '') %}active{% endif %}">
+        <span class="icon">📬</span> Messages
+      </a>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Users</div>
+      <a href="{{ url_for('admin_users') }}" class="{% if request.endpoint=='admin_users' %}active{% endif %}">
+        <span class="icon">👥</span> Users
+      </a>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Config</div>
+      <a href="{{ url_for('admin_settings') }}" class="{% if request.endpoint=='admin_settings' %}active{% endif %}">
+        <span class="icon">⚙️</span> CFB Settings
+      </a>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">System</div>
+      <a href="{{ url_for('home') }}" target="_blank"><span class="icon">🌐</span> View Site</a>
+      <form method="POST" action="{{ url_for('logout') }}" class="sidebar-logout"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="sidebar-link danger"><span class="icon">🚪</span> Logout</button></form>
+    </div>
+  </aside>
+
+  <main class="admin-content">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+<script src="{{ url_for('static', filename='js/script.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

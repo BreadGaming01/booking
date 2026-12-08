@@ -1,0 +1,93 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Movies{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">🎬 Movie Management</h1>
+    <p class="page-subtitle">Manage the cinema catalogue</p>
+  </div>
+  <a href="{{ url_for('admin_add_movie') }}" class="btn btn-primary">+ Add Movie</a>
+</div>
+
+<!-- Search -->
+<form class="filter-bar" action="{{ url_for('admin_movies') }}" method="get">
+  <input type="text" name="q" placeholder="Search by title, genre, director..." value="{{ search }}">
+  <button type="submit" class="btn btn-primary btn-sm">Search</button>
+  {% if search %}<a href="{{ url_for('admin_movies') }}" class="btn btn-ghost btn-sm">Clear</a>{% endif %}
+</form>
+
+{% if movies %}
+<div class="table-wrapper">
+  <table>
+    <thead>
+      <tr>
+        <th>Movie</th>
+        <th>Genre</th>
+        <th>Price</th>
+        <th>Seats</th>
+        <th>Rating</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for movie in movies %}
+      <tr>
+        <td>
+          <div style="display:flex;align-items:center;gap:0.75rem;">
+            {% if movie.poster_url %}
+            <img src="{{ movie.poster_url }}" style="width:36px;height:50px;object-fit:cover;border-radius:4px;">
+            {% else %}
+            <div style="width:36px;height:50px;background:var(--bg3);border-radius:4px;display:flex;align-items:center;justify-content:center;">🎬</div>
+            {% endif %}
+            <div>
+              <div style="font-weight:600;">{{ movie.title }}</div>
+              <div style="font-size:0.75rem;color:var(--gray);">{{ movie.director }}</div>
+            </div>
+          </div>
+        </td>
+        <td><span class="badge badge-blue">{{ movie.genre }}</span></td>
+        <td>{{ "%.2f"|format(movie.ticket_price) }} BRAD</td>
+        <td>
+          <span style="color:{% if movie.available_seats > 20 %}var(--success){% elif movie.available_seats > 0 %}var(--warning){% else %}var(--danger){% endif %}">
+            {{ movie.available_seats }}
+          </span>
+        </td>
+        <td>⭐ {{ movie.rating }}</td>
+        <td>
+          {% if movie.status == 'published' %}
+          <span class="badge badge-green">● Published</span>
+          {% else %}
+          <span class="badge badge-gray">○ Hidden</span>
+          {% endif %}
+        </td>
+        <td>
+          <div class="table-actions">
+            <a href="{{ url_for('admin_edit_movie', movie_id=movie.id) }}" class="btn btn-ghost btn-sm">Edit</a>
+            <form method="POST" action="{{ url_for('admin_toggle_movie', movie_id=movie.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-sm" style="background:rgba(59,130,246,0.15);color:#93c5fd;border:1px solid rgba(59,130,246,0.3);">
+                {% if movie.status == 'published' %}Hide{% else %}Publish{% endif %}
+              </button>
+            </form>
+            <form method="POST" action="{{ url_for('admin_delete_movie', movie_id=movie.id) }}" data-confirm="Delete '{{ movie.title }}'? This cannot be undone.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-sm" style="background:rgba(239,68,68,0.15);color:#f87171;border:1px solid rgba(239,68,68,0.3);">Delete</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state">
+  <div class="empty-icon">🎬</div>
+  <h3>No movies found</h3>
+  <p>{% if search %}Try a different search term.{% else %}Add your first movie to get started.{% endif %}</p>
+  <a href="{{ url_for('admin_add_movie') }}" class="btn btn-primary">Add Movie</a>
+</div>
+{% endif %}
+{% endblock %}

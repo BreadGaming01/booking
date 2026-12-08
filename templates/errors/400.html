@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}400 — Bad Request{% endblock %}
+{% block content %}
+<div class="error-page">
+  <div>
+    <div class="error-code">400</div>
+    <h1 class="error-title">That Request Couldn't Be Completed</h1>
+    <p class="error-desc">{{ message or "Your session may have expired. Please reload the page and try again." }}</p>
+    <a href="{{ url_for('home') }}" class="btn btn-primary btn-lg">Back to Home</a>
+  </div>
+</div>
+{% endblock %}

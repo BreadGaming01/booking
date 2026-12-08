@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}413 — File Too Large{% endblock %}
+{% block content %}
+<div class="error-page">
+  <div>
+    <div class="error-code">413</div>
+    <h1 class="error-title">File Too Large</h1>
+    <p class="error-desc">Posters must be 5 MB or smaller. Please compress the image and try again.</p>
+    <a href="{{ url_for('admin_movies') }}" class="btn btn-primary btn-lg">Back to Movies</a>
+  </div>
+</div>
+{% endblock %}

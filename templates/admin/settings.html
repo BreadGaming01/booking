@@ -1,0 +1,84 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}CFB Settings{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">⚙️ CFB Payment Settings</h1>
+    <p class="page-subtitle">Configure your CFB payment gateway credentials</p>
+  </div>
+</div>
+
+<div class="settings-col">
+  <div class="card mb-3">
+    <div class="card-header">🔑 API Configuration</div>
+    <div class="card-body">
+      <form method="POST" action="{{ url_for('admin_settings') }}" data-busy>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+          <label class="form-label" for="cfb_base_url">CFB Base URL</label>
+          <input class="form-control" id="cfb_base_url" type="url" name="cfb_base_url"
+            value="{{ settings.get('cfb_base_url','https://cfb.com') }}"
+            placeholder="https://cfb.com" required>
+          <p class="form-hint">The base domain of the CFB payment gateway (e.g. https://cfb.com).</p>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cfb_token">CFB API Token</label>
+          <input class="form-control" id="cfb_token" type="password" name="cfb_token"
+            value="" placeholder="{% if settings.get('has_token') %}A token is saved — leave blank to keep it{% else %}Your CFB API key / token{% endif %}"
+            autocomplete="new-password">
+          <p class="form-hint">Stored server-side and never displayed again. Leave blank to keep the current token.</p>
+        </div>
+        {% if settings.get('has_token') %}
+          <div class="form-group">
+            <label class="form-check">
+              <input type="checkbox" name="clear_token" id="clear_token">
+              <span for="clear_token">Remove the stored token (disables live payments)</span>
+            </label>
+          </div>
+        {% endif %}
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header">📡 Connection Status</div>
+    <div class="card-body">
+      {% if settings.get('has_token') %}
+      <div class="notice notice-success">
+        <span class="notice-icon">✅</span>
+        <div>
+          <div class="notice-title text-success">CFB Token Configured</div>
+          <div class="notice-text">Payments are enabled. Users are redirected to CFB to complete payment.</div>
+        </div>
+      </div>
+      {% else %}
+      <div class="notice notice-warning">
+        <span class="notice-icon">⚠️</span>
+        <div>
+          <div class="notice-title text-warning">No CFB Token Set</div>
+          <div class="notice-text">Payments run in demo mode. Users see a clearly-labelled simulated payment step.</div>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">📖 How CFB Payments Work</div>
+    <div class="card-body">
+      <ol class="steps-list">
+        <li><strong>Initiate</strong> — your server calls <code>GET /api/pay/initiate</code> with the token, amount in BRAD, a unique session key and the return URL.</li>
+        <li><strong>Pay</strong> — CFB redirects the customer to their hosted payment page.</li>
+        <li><strong>Verify</strong> — CFB redirects back and Chaddinox calls <code>GET /api/pay/verify</code> server-side before issuing the ticket.</li>
+      </ol>
+      <div class="inline-note">
+        <strong>Currency:</strong> all prices are in <strong class="text-red">BRAD</strong>, the native CFB currency.
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

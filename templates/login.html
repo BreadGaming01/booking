@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Login{% endblock %}
+{% block content %}
+<div class="auth-page">
+  <div class="auth-card">
+    <div class="auth-logo"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 9.5 23 16l-10.5 6.5z" fill="currentColor"/></svg><span class="brand-word">Chadd<span class="brand-accent">inox</span></span></div>
+    <p class="auth-subtitle">Welcome back! Sign in to your account</p>
+
+    <form method="POST" action="{{ url_for('login') }}" data-busy>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label class="form-label" for="identifier">Username or Email</label>
+        <input class="form-control" id="identifier" type="text" name="identifier" value="{{ form.get('identifier','') }}" placeholder="Enter username or email" autocomplete="username" required autofocus>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="password">Password</label>
+        <input class="form-control" id="password" type="password" name="password" placeholder="Enter password" autocomplete="current-password" required>
+      </div>
+      <div class="form-group">
+        <div class="form-check">
+          <input type="checkbox" name="remember" id="remember" {% if form.get('remember') %}checked{% endif %}>
+          <label for="remember">Remember me for 7 days</label>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary w-100 btn-lg">Sign In</button>
+    </form>
+
+    <div class="auth-footer">
+      Don't have an account? <a href="{{ url_for('signup') }}">Sign up free</a>
+    </div>
+    <div class="auth-footer" style="margin-top:0.5rem;">
+      <a href="{{ url_for('home') }}" style="color:var(--gray);">← Back to Home</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block footer %}{% endblock %}

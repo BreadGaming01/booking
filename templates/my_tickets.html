@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}My Tickets{% endblock %}
+{% block content %}
+<div class="dashboard-layout">
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">Main</div>
+      <a href="{{ url_for('dashboard') }}"><span class="icon">🏠</span> Dashboard</a>
+      <a href="{{ url_for('home') }}"><span class="icon">🎬</span> Browse Movies</a>
+      <a href="{{ url_for('my_tickets') }}" class="active"><span class="icon">🎟</span> My Tickets</a>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">Account</div>
+      <a href="{{ url_for('profile') }}"><span class="icon">👤</span> Profile</a>
+      <a href="{{ url_for('contact') }}"><span class="icon">📬</span> Support</a>
+      <form method="POST" action="{{ url_for('logout') }}" class="sidebar-logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="sidebar-link"><span class="icon">🚪</span> Logout</button>
+        </form>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">🎟 My Tickets</h1>
+        <p class="page-subtitle">All your cinema bookings in one place</p>
+      </div>
+      <a href="{{ url_for('home') }}" class="btn btn-primary">+ Book Movie</a>
+    </div>
+
+    <form class="filter-bar" action="{{ url_for('my_tickets') }}" method="get">
+      <input type="text" name="q" placeholder="Search by movie, booking ID, code..." value="{{ search }}" id="liveSearch">
+      <button type="submit" class="btn btn-primary btn-sm">Search</button>
+      {% if search %}<a href="{{ url_for('my_tickets') }}" class="btn btn-ghost btn-sm">Clear</a>{% endif %}
+    </form>
+
+    {% if bookings %}
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr><th>Movie</th><th>Booking ID</th><th>Date</th><th>Qty</th><th>Amount</th><th>Coupon</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for b in bookings %}
+          <tr>
+            <td>
+              <div style="display:flex;align-items:center;gap:0.6rem;">
+                {% if b.poster_url %}
+                <img src="{{ b.poster_url }}" style="width:36px;height:50px;object-fit:cover;border-radius:4px;">
+                {% endif %}
+                <div>
+                  <div style="font-weight:600;font-size:0.875rem;">{{ b.title }}</div>
+                  <div style="font-size:0.75rem;color:var(--gray);">{{ b.genre }} · {{ b.duration }}</div>
+                </div>
+              </div>
+            </td>
+            <td><code style="font-size:0.78rem;color:var(--red);">{{ b.booking_id }}</code></td>
+            <td style="font-size:0.8rem;color:var(--gray);">{{ b.booking_time[:10] }}</td>
+            <td>{{ b.quantity }}</td>
+            <td style="font-weight:600;">
+              {% if b.get('discount_amount', 0) > 0 %}
+              <span style="text-decoration:line-through;color:var(--gray);font-size:0.75rem;">{{ "%.2f"|format(b.get('subtotal', b.total_amount)) }}</span><br>
+              <span style="color:var(--success);">{{ "%.2f"|format(b.total_amount) }} BRAD</span>
+              {% else %}
+              {{ "%.2f"|format(b.total_amount) }} BRAD
+              {% endif %}
+            </td>
+            <td>
+              {% if b.get('coupon_code') %}
+              <code style="font-size:0.75rem;color:var(--success);">{{ b.coupon_code }}</code>
+              {% else %}
+              <span style="color:var(--gray2);">—</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if b.verification_status == 'pending' %}<span class="badge badge-yellow">⏳ Pending</span>
+              {% elif b.verification_status == 'verified' %}<span class="badge badge-green">✓ Verified</span>
+              {% elif b.verification_status == 'used' %}<span class="badge badge-blue">✔ Used</span>
+              {% elif b.verification_status == 'cancelled' %}<span class="badge badge-red">✕ Cancelled</span>
+              {% elif b.verification_status == 'rejected' %}<span class="badge badge-red">✕ Rejected</span>
+              {% else %}<span class="badge badge-gray">{{ b.verification_status }}</span>{% endif %}
+            </td>
+            <td>
+              <div class="table-actions">
+                <a href="{{ url_for('ticket_confirmation', booking_id=b.booking_id) }}" class="btn btn-ghost btn-sm">View</a>
+                {% if b.verification_status == 'pending' %}
+                <form method="POST" action="{{ url_for('cancel_ticket', booking_id=b.booking_id) }}"
+                  data-confirm="Cancel this booking?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-sm" style="background:rgba(239,68,68,0.15);color:#f87171;border:1px solid rgba(239,68,68,0.3);">Cancel</button>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <div class="empty-icon">🎟</div>
+      <h3>No tickets found</h3>
+      <p>{% if search %}No bookings match "{{ search }}".{% else %}You haven't booked any tickets yet.{% endif %}</p>
+      <a href="{{ url_for('home') }}" class="btn btn-primary">Browse Movies</a>
+    </div>
+    {% endif %}
+  </main>
+</div>
+{% endblock %}

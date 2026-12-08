@@ -1,0 +1,51 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Messages{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">📬 Contact Messages</h1>
+    <p class="page-subtitle">{{ messages|length }} message(s) from the contact form</p>
+  </div>
+</div>
+
+{% if messages %}
+  <div class="message-list">
+    {% for m in messages %}
+      <article class="card message-card{% if m.status == 'new' %} is-new{% endif %}">
+        <div class="message-head">
+          <div>
+            <h2 class="message-subject">{{ m.subject }}</h2>
+            <p class="message-meta">
+              {{ m.name }} · <a href="mailto:{{ m.email }}">{{ m.email }}</a> · {{ m.created_at }}
+            </p>
+          </div>
+          <span class="badge {% if m.status == 'new' %}badge-yellow{% else %}badge-green{% endif %}">
+            {{ 'New' if m.status == 'new' else 'Handled' }}
+          </span>
+        </div>
+        <p class="message-body">{{ m.message }}</p>
+        <div class="message-actions">
+          <form method="POST" action="{{ url_for('admin_toggle_message', message_id=m.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-ghost btn-sm">
+              {{ 'Mark handled' if m.status == 'new' else 'Mark as new' }}
+            </button>
+          </form>
+          <form method="POST" action="{{ url_for('admin_delete_message', message_id=m.id) }}"
+                data-confirm="Delete this message permanently?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-quiet-danger btn-sm">Delete</button>
+          </form>
+        </div>
+      </article>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="empty-state">
+    <div class="empty-icon">📭</div>
+    <h3>No messages yet</h3>
+    <p>Messages sent through the contact form will appear here.</p>
+  </div>
+{% endif %}
+{% endblock %}

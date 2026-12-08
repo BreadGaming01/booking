@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ movie.title }}{% endblock %}
+{% block content %}
+<div class="movie-detail-layout">
+  <div>
+    <div class="movie-detail-poster">
+      {% if movie.poster_url %}
+      <img src="{{ movie.poster_url }}" alt="{{ movie.title }}">
+      {% else %}
+      <div style="aspect-ratio:2/3;background:var(--bg3);display:flex;align-items:center;justify-content:center;font-size:5rem;">🎬</div>
+      {% endif %}
+    </div>
+  </div>
+  <div class="movie-detail-info">
+    <div>
+      <div class="movie-tags" style="margin-bottom:0.75rem;">
+        <span class="movie-tag">{{ movie.genre }}</span>
+        <span class="movie-tag">{{ movie.duration }}</span>
+        {% if movie.release_date %}<span class="movie-tag">📅 {{ movie.release_date }}</span>{% endif %}
+      </div>
+      <h1 class="movie-detail-title">{{ movie.title }}</h1>
+    </div>
+    <div class="movie-rating-big">
+      <span class="stars">★</span> {{ movie.rating }}/10
+      <span style="font-size:0.85rem;color:var(--gray);font-weight:400;">IMDb Rating</span>
+    </div>
+    <div>
+      <h3 style="font-size:0.85rem;color:var(--gray);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:0.5rem;">Synopsis</h3>
+      <p class="movie-description">{{ movie.description }}</p>
+    </div>
+    <div class="movie-crew">
+      <div class="crew-item">
+        <span class="crew-role">Director</span>
+        <span class="crew-name">{{ movie.director }}</span>
+      </div>
+      <div class="crew-item">
+        <span class="crew-role">Cast</span>
+        <span class="crew-name">{{ movie.cast }}</span>
+      </div>
+    </div>
+    {% if movie.trailer_url %}
+    <div>
+      <a href="{{ movie.trailer_url }}" target="_blank" class="btn btn-outline">▶ Watch Trailer</a>
+    </div>
+    {% endif %}
+    <div class="seats-info">
+      <div>
+        <div class="seats-count">{{ movie.available_seats }}</div>
+        <div class="seats-label">Seats Available</div>
+      </div>
+      <div style="width:1px;height:40px;background:var(--border);"></div>
+      <div>
+        {% if movie.ticket_price > 0 %}
+        <div class="price-big">{{ "%.2f"|format(movie.ticket_price) }} <span style="font-size:1rem;">BRAD</span></div>
+        {% else %}
+        <div class="price-big" style="color:var(--success);">FREE</div>
+        {% endif %}
+        <div style="font-size:0.78rem;color:var(--gray);">Per Ticket</div>
+      </div>
+    </div>
+    {% if movie.available_seats > 0 %}
+      {% if current_user() and not current_user().is_admin %}
+      <a href="{{ url_for('book_ticket', movie_id=movie.id) }}" class="btn btn-primary btn-lg">🎟 Book Tickets</a>
+      {% elif not current_user() %}
+      <a href="{{ url_for('login') }}" class="btn btn-primary btn-lg">Login to Book</a>
+      {% endif %}
+    {% else %}
+    <button class="btn btn-ghost btn-lg" disabled>Sold Out</button>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

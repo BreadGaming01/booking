@@ -1,1 +1,172 @@
-# booking
+# Chaddinox — Cinema Ticket Booking
+
+Chaddinox is a complete cinema booking web app: customers browse the catalogue, reserve seats, apply coupons and pay (CFB gateway or demo mode), then show a verifiable ticket at the door. Staff manage movies, bookings, coupons, users and the contact inbox from an admin panel.
+
+Built with Flask and a single JSON data file — no database server to install.
+
+## Features
+
+**Customers**
+- Browse, search and filter the movie catalogue, with featured and coming-soon sections
+- Book up to 10 seats per order with server-side availability checks and seat holds
+- Apply percentage or fixed-amount coupons (validated server-side)
+- Pay through the CFB gateway, or a clearly-labelled demo payment when no gateway is configured
+- Ticket page with booking ID and verification code; print or download
+- Cancel a pending booking and release its seats automatically
+- Dashboard, booking history, profile and password management
+- Contact form that creates a real message for staff
+
+**Administrators**
+- Dashboard with revenue, bookings, genre and daily charts
+- Movie CRUD with poster upload (type/size validated) or poster URL
+- Booking search and status filtering
+- Ticket verification workflow: verify → use → done, with payment checks
+- Coupon management with usage limits
+- User management (block/unblock, delete only when no bookings exist)
+- Contact inbox with handled/new states
+- CFB gateway configuration (token is write-only and never echoed back)
+
+## Tech stack
+
+- Python 3.10+ / Flask 3.1
+- Jinja2 templates, hand-written CSS and vanilla JavaScript (no build step)
+- JSON storage with inter-process file locking and atomic writes
+- Gunicorn for production serving
+
+## Quick start
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env               # then set SECRET_KEY
+python app.py
+```
+
+Open <http://127.0.0.1:5000>.
+
+The first run creates `db.json`, seeds the sample catalogue and creates an administrator:
+
+| Username | Password |
+| --- | --- |
+| `admin` | `Admin@1234` |
+
+Change that password after logging in (or set `ADMIN_PASSWORD` in `.env` before the first run). The administrator is only created when the username does not already exist.
+
+### Run on your LAN (phone, tablet, another laptop)
+
+`python app.py` binds to `0.0.0.0`, so it is already reachable from your local network. On startup it prints both addresses:
+
+```
+Chaddinox is running:
+  Local:   http://127.0.0.1:5000
+  Network: http://192.168.1.23:5000  (open this from phones on the same Wi-Fi)
+```
+
+Open the **Network** address on any device connected to the same Wi-Fi. If it does not load:
+
+- Allow inbound TCP port 5000 in your firewall (`sudo ufw allow 5000/tcp` on Ubuntu).
+- Make sure both devices are on the same network and the router is not using client isolation.
+- Do not use `127.0.0.1` from another device — that always means "this device".
+
+Production/LAN server alternative:
+
+```bash
+gunicorn --bind 0.0.0.0:5000 --workers 2 wsgi:app
+```
+
+## Configuration
+
+Copy `.env.example` to `.env`. Every value is optional; sensible defaults apply.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SECRET_KEY` | random per boot | Session signing. **Set a stable value in production** or sessions reset on restart. |
+| `HOST` / `PORT` | `0.0.0.0` / `5000` | Bind address used by `python app.py`. |
+| `FLASK_DEBUG` | `0` | Never enable in production. |
+| `SESSION_COOKIE_SECURE` | `0` | Set to `1` when served over HTTPS. |
+| `PENDING_HOLD_MINUTES` | `30` | Unpaid bookings release their seats after this window. `0` disables expiry. |
+| `MAX_TICKETS_PER_BOOKING` | `10` | Upper limit per order. |
+| `ALLOW_DEMO_PAYMENTS` | `1` | Allows the simulated payment button when no CFB token is configured. Set `0` in production. |
+| `CFB_TOKEN` / `CFB_BASE_URL` | empty / `https://cfb.com` | Initial gateway settings for a fresh database (also editable in Admin → CFB Settings). |
+| `ADMIN_USERNAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin` / `admin@chaddinox.com` / `Admin@1234` | First-run administrator. |
+| `SEED_DEMO_DATA` | `1` | Seeds the sample catalogue when the database has no movies. |
+| `TRUST_PROXY_HEADERS` | `0` | Trust `X-Forwarded-For` for rate limiting only behind a trusted proxy. |
+
+## Data storage
+
+`db.json` holds users, movies, bookings, coupons, messages and gateway settings. Writes are atomic (temp file + `os.replace`) and guarded by an inter-process lock, so concurrent requests cannot corrupt the file or oversell seats.
+
+- A corrupt file is copied to `db.json.corrupt-<timestamp>` and the request fails loudly instead of silently wiping data.
+- `db.json.lock` is a runtime lock file and is ignored by Git.
+- To reset a local demo, stop the app, delete `db.json`, and start it again.
+- `db.json` is intentionally **not committed**: it holds customer contact data. A fresh clone creates and seeds it on first start.
+- Upgrading from the original app? Copy your existing `db.json` next to `app.py` before starting; no migration step is required.
+
+Back up by copying `db.json` while the app is stopped (or after a clean shutdown).
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The suite covers public pages, CSRF enforcement, signup/login/logout, safe redirects, the full booking → payment → ticket → cancellation flow, oversell and duplicate-submission protection, coupon validation, ownership checks, admin authorization, movie CRUD guards, verification transitions, expired seat holds, fail-closed payment verification, the contact inbox and upload validation. Tests use an isolated temporary database.
+
+## Production deployment
+
+1. Set `SECRET_KEY` to a long random value.
+2. Set `SESSION_COOKIE_SECURE=1` and serve over HTTPS (nginx/Caddy in front of Gunicorn).
+3. Set `ALLOW_DEMO_PAYMENTS=0` once a real CFB token is configured.
+4. Run behind a process manager:
+
+```bash
+gunicorn --bind 0.0.0.0:5000 --workers 2 --access-logfile - wsgi:app
+```
+
+5. Persist `db.json` and `static/uploads/posters/` on a volume if you use containers.
+
+Docker:
+
+```bash
+docker build -t chaddinox .
+docker run -p 5000:5000 --env-file .env \
+  -e DATABASE_PATH=/data/db.json -v chaddinox-data:/data chaddinox
+```
+
+## Project structure
+
+```
+app.py                 Application factory, routes, storage and security helpers
+wsgi.py                WSGI entry point
+db.json                Runtime data file (created on first start; not committed)
+templates/             Jinja templates (public, auth, admin, errors)
+static/css/style.css   Design system and responsive layout
+static/js/script.js    Progressive enhancement (nav, carousel, charts, busy forms)
+static/uploads/        Uploaded movie posters
+tests/                 Pytest suite
+```
+
+## Security notes
+
+- CSRF tokens are required on every state-changing request, including JSON endpoints.
+- Passwords are hashed with Werkzeug (scrypt) and sessions rotate on login.
+- Authorization is enforced server-side: customers can only see and cancel their own bookings; admin routes require an admin account and reject blocked users.
+- Content-Security-Policy with per-request nonces, `X-Frame-Options: DENY`, `nosniff` and a restrictive referrer policy are sent on every response.
+- Login, signup, booking, coupon and contact endpoints are rate limited per client IP.
+- Uploads are restricted to PNG/JPG/WEBP/GIF, checked by magic bytes and capped at 5 MB.
+- Payment callbacks are verified server-side and **fail closed** if the gateway cannot be reached.
+- Money and seat counts are recalculated on the server; client-side totals are display-only.
+
+## Known limitations
+
+- JSON storage is designed for a single host. For multiple app servers, move to PostgreSQL or similar.
+- Rate limiting is in-memory per worker; use Redis for a multi-worker, multi-host deployment.
+- Email/SMS notifications are not sent; tickets are shown in-app and can be printed.
+- The cinema model sells tickets per movie, not per showtime — this matches the original application.
+- Real payments require a configured CFB gateway; demo mode must be disabled in production.
+
+## License
+
+Provided as-is for the Chaddinox booking project.

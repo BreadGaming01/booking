@@ -1,0 +1,247 @@
+{% extends "base.html" %}
+{% block title %}Book — {{ movie.title }}{% endblock %}
+{% block content %}
+<div class="booking-layout">
+  <!-- Form -->
+  <div>
+    <div class="page-header" style="margin-bottom:1.5rem;">
+      <div>
+        <a href="{{ url_for('movie_details', movie_id=movie.id) }}" style="color:var(--gray);font-size:0.85rem;">← Back to Movie</a>
+        <h1 class="page-title" style="margin-top:0.25rem;">Book Your Tickets</h1>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">🎟 Ticket Details</div>
+      <div class="card-body">
+        <form method="POST" action="{{ url_for('book_ticket', movie_id=movie.id) }}" id="bookingForm">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="form_token" value="{{ form_token }}">
+          <div class="form-group">
+            <label class="form-label">Customer Name</label>
+            <input class="form-control" type="text" name="customer_name"
+              value="{{ form.get('customer_name', user.full_name) }}" placeholder="Full name on ticket" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Contact Number</label>
+            <input class="form-control" type="tel" name="contact_number"
+              value="{{ form.get('contact_number', user.phone or '') }}" placeholder="Your phone number" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Number of Tickets</label>
+            <div style="display:flex;align-items:center;gap:0.75rem;">
+              <button type="button" class="btn btn-ghost btn-sm qty-dec">−</button>
+              <input class="form-control qty-input" type="number" name="quantity" id="quantity"
+                value="{{ form.get('quantity','1') }}" min="1" max="{{ [max_tickets, movie.available_seats]|min }}"
+                style="width:80px;text-align:center;">
+              <button type="button" class="btn btn-ghost btn-sm qty-inc">+</button>
+            </div>
+            <p class="form-hint">Max {{ max_tickets }} tickets. {{ movie.available_seats }} seats available.</p>
+          </div>
+
+          <!-- Coupon Code -->
+          <div class="form-group">
+            <label class="form-label">🏷 Coupon Code <span style="color:var(--gray2);font-weight:400;">(optional)</span></label>
+            <div style="display:flex;gap:0.6rem;">
+              <input class="form-control" type="text" id="couponInput" name="coupon_code"
+                value="{{ form.get('coupon_code','') }}"
+                placeholder="Enter coupon code e.g. WELCOME20"
+                style="text-transform:uppercase;letter-spacing:1px;" autocomplete="off">
+              <button type="button" class="btn btn-ghost" id="applyBtn">Apply</button>
+            </div>
+            <div id="couponMsg" style="margin-top:0.4rem;font-size:0.82rem;display:none;"></div>
+          </div>
+
+          <!-- Hidden fields for JS -->
+          <input type="hidden" id="ticket-price" value="{{ movie.ticket_price }}">
+          <input type="hidden" id="validatedCoupon" value="">
+
+          <!-- Price Breakdown -->
+          <div style="background:var(--bg3);border-radius:8px;padding:1rem;margin-bottom:1.25rem;" id="priceBox">
+            <div style="display:flex;justify-content:space-between;font-size:0.875rem;color:var(--gray);margin-bottom:0.4rem;">
+              <span>Price per ticket</span>
+              <span>{{ "%.2f"|format(movie.ticket_price) }} BRAD</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:0.875rem;color:var(--gray);margin-bottom:0.4rem;" id="subtotalRow">
+              <span>Subtotal</span>
+              <span id="subtotal-display">{{ "%.2f"|format(movie.ticket_price) }} BRAD</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:0.875rem;color:var(--success);margin-bottom:0.4rem;display:none;" id="discountRow">
+              <span id="discountLabel">Coupon Discount</span>
+              <span id="discount-display">− 0.00 BRAD</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-weight:700;font-size:1.1rem;padding-top:0.5rem;border-top:1px solid var(--border);">
+              <span>Total</span>
+              <span class="text-red" id="total-price">{{ "%.2f"|format(movie.ticket_price) }} BRAD</span>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-lg w-100" id="submitBtn" data-busy-label="Booking…">
+            {% if movie.ticket_price > 0 %}💳 Proceed to Payment{% else %}✓ Confirm Booking (Free){% endif %}
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Summary -->
+  <div>
+    <div class="booking-summary">
+      {% if movie.poster_url %}
+      <img src="{{ movie.poster_url }}" alt="{{ movie.title }}">
+      {% endif %}
+      <div class="booking-movie-title">{{ movie.title }}</div>
+      <div class="movie-tags" style="margin-bottom:0.75rem;">
+        <span class="movie-tag">{{ movie.genre }}</span>
+        <span class="movie-tag">{{ movie.duration }}</span>
+      </div>
+      <div style="font-size:0.85rem;color:var(--gray);line-height:1.8;">
+        <div>🎬 {{ movie.director }}</div>
+        <div>⭐ {{ movie.rating }}/10</div>
+        {% if movie.release_date %}<div>📅 {{ movie.release_date }}</div>{% endif %}
+      </div>
+      <div class="booking-total">
+        <span>Total</span>
+        <span class="amount" id="total-price-side">{{ "%.2f"|format(movie.ticket_price) }} BRAD</span>
+      </div>
+      <div id="freeBadge" style="display:none;text-align:center;margin-top:0.75rem;">
+        <span class="badge badge-green" style="font-size:0.85rem;padding:0.4rem 1rem;">🎉 FREE with coupon!</span>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+  const ticketPrice = parseFloat(document.getElementById("ticket-price")?.value || "0");
+  const qtyInput    = document.getElementById("quantity");
+  const totalEl     = document.getElementById("total-price");
+  const totalSide   = document.getElementById("total-price-side");
+  const subtotalEl  = document.getElementById("subtotal-display");
+  const discountRow = document.getElementById("discountRow");
+  const discountEl  = document.getElementById("discount-display");
+  const discountLbl = document.getElementById("discountLabel");
+  const submitBtn   = document.getElementById("submitBtn");
+  const freeBadge   = document.getElementById("freeBadge");
+
+  let appliedDiscount = 0;
+  let appliedCoupon   = "";
+
+  function getQty()      { return parseInt(qtyInput?.value) || 1; }
+  function getSubtotal() { return ticketPrice * getQty(); }
+  function getTotal()    { return Math.max(0, getSubtotal() - appliedDiscount); }
+
+  function updatePriceDisplay() {
+    const sub   = getSubtotal();
+    const total = getTotal();
+    subtotalEl.textContent  = sub.toFixed(2)   + " BRAD";
+    totalEl.textContent     = total.toFixed(2) + " BRAD";
+    totalSide.textContent   = total.toFixed(2) + " BRAD";
+
+    if (appliedDiscount > 0) {
+      discountRow.style.display = "flex";
+      discountEl.textContent   = "− " + appliedDiscount.toFixed(2) + " BRAD";
+    } else {
+      discountRow.style.display = "none";
+    }
+
+    const isFree = (total === 0 && ticketPrice > 0);
+    freeBadge.style.display = isFree ? "block" : "none";
+    submitBtn.textContent   = total <= 0 && ticketPrice > 0
+      ? "🎉 Confirm Free Booking"
+      : total > 0
+        ? "💳 Proceed to Payment"
+        : "✓ Confirm Booking (Free)";
+  }
+
+  if (qtyInput) {
+    qtyInput.addEventListener("change", () => {
+      if (appliedCoupon) reApplyCoupon();
+      else updatePriceDisplay();
+    });
+    qtyInput.addEventListener("input", () => {
+      if (appliedCoupon) reApplyCoupon();
+      else updatePriceDisplay();
+    });
+  }
+
+  function showCouponMsg(msg, isError) {
+    const el = document.getElementById("couponMsg");
+    el.style.display  = "block";
+    el.style.color    = isError ? "var(--danger)" : "var(--success)";
+    el.textContent    = msg;
+  }
+
+  function reApplyCoupon() {
+    const code = document.getElementById("couponInput").value.trim().toUpperCase();
+    if (!code) return;
+    applyCouponAjax(code);
+  }
+
+  function applyCoupon() {
+    const code = document.getElementById("couponInput").value.trim().toUpperCase();
+    if (!code) { showCouponMsg("Please enter a coupon code.", true); return; }
+    applyCouponAjax(code);
+  }
+
+  function applyCouponAjax(code) {
+    const subtotal = getSubtotal();
+    const applyBtn = document.getElementById("applyBtn");
+    applyBtn.disabled     = true;
+    applyBtn.textContent  = "...";
+
+    fetch("{{ url_for('api_validate_coupon') }}", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": "{{ csrf_token() }}"
+      },
+      credentials: "same-origin",
+      body: JSON.stringify({ code, subtotal })
+    })
+    .then(r => r.json().catch(() => ({ valid: false, error: "Unexpected response." })))
+    .then(data => {
+      applyBtn.disabled    = false;
+      applyBtn.textContent = "Apply";
+      if (data.valid) {
+        appliedDiscount = data.discount_amount;
+        appliedCoupon   = data.code;
+        document.getElementById("validatedCoupon").value = data.code;
+        const label = data.discount_type === "percent"
+          ? `${data.discount_value}% off`
+          : `${data.discount_value} BRAD off`;
+        discountLbl.textContent = `Coupon (${label})`;
+        showCouponMsg(`✓ Coupon applied! You save ${data.discount_amount.toFixed(2)} BRAD.`, false);
+        updatePriceDisplay();
+      } else {
+        appliedDiscount = 0;
+        appliedCoupon   = "";
+        document.getElementById("validatedCoupon").value = "";
+        showCouponMsg("✕ " + data.error, true);
+        updatePriceDisplay();
+      }
+    })
+    .catch(() => {
+      applyBtn.disabled    = false;
+      applyBtn.textContent = "Apply";
+      showCouponMsg("Network error. Try again.", true);
+    });
+  }
+
+  document.getElementById("applyBtn")?.addEventListener("click", applyCoupon);
+
+  // Allow Enter key in coupon input
+  document.getElementById("couponInput")?.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); applyCoupon(); }
+  });
+
+  // Sync validated coupon to the hidden input on submit
+  document.getElementById("bookingForm")?.addEventListener("submit", function() {
+    const hidden = document.getElementById("validatedCoupon").value;
+    if (hidden) document.querySelector('[name="coupon_code"]').value = hidden;
+  });
+
+  updatePriceDisplay();
+</script>
+{% endblock %}

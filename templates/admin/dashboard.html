@@ -1,0 +1,104 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">📊 Admin Dashboard</h1>
+    <p class="page-subtitle">Welcome back, {{ current_user().full_name }}</p>
+  </div>
+  <div style="font-size:0.8rem;color:var(--gray);">{{ now().strftime('%B %d, %Y') }}</div>
+</div>
+
+<div class="stats-grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin-bottom:2rem;">
+  <div class="stat-card">
+    <div class="stat-icon">👥</div>
+    <div class="stat-value" data-animate="{{ stats.total_users }}">{{ stats.total_users }}</div>
+    <div class="stat-label">Total Users</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon">🎬</div>
+    <div class="stat-value" data-animate="{{ stats.total_movies }}">{{ stats.total_movies }}</div>
+    <div class="stat-label">Movies</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon">🎟</div>
+    <div class="stat-value" data-animate="{{ stats.total_bookings }}">{{ stats.total_bookings }}</div>
+    <div class="stat-label">Total Bookings</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon">✅</div>
+    <div class="stat-value" data-animate="{{ stats.verified }}">{{ stats.verified }}</div>
+    <div class="stat-label">Verified</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon">⏳</div>
+    <div class="stat-value" data-animate="{{ stats.pending }}">{{ stats.pending }}</div>
+    <div class="stat-label">Pending</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon">💰</div>
+    <div class="stat-value">{{ "{:,.0f}".format(stats.revenue) }}</div>
+    <div class="stat-label">BRAD Revenue</div>
+  </div>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;margin-bottom:2rem;">
+  <div class="card">
+    <div class="card-header">📊 Bookings by Genre</div>
+    <div class="card-body">
+      {% if genre_stats %}
+      <canvas id="genreChart" data-values='{{ genre_stats|tojson }}'></canvas>
+      {% else %}
+      <div class="empty-state" style="padding:1.5rem;"><p>No data yet.</p></div>
+      {% endif %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header">📈 Revenue — Last 7 Days (BRAD)</div>
+    <div class="card-body">
+      {% if daily_stats %}
+      <canvas id="dailyChart" data-values='{{ daily_stats|tojson }}'></canvas>
+      {% else %}
+      <div class="empty-state" style="padding:1.5rem;"><p>No data yet.</p></div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    🎟 Recent Bookings
+    <a href="{{ url_for('admin_bookings') }}" class="btn btn-ghost btn-sm">View All</a>
+  </div>
+  {% if recent_bookings %}
+  <div class="table-wrapper" style="border:none;border-radius:0;">
+    <table>
+      <thead>
+        <tr><th>Movie</th><th>Customer</th><th>User</th><th>Qty</th><th>Amount</th><th>Status</th><th>Date</th></tr>
+      </thead>
+      <tbody>
+        {% for b in recent_bookings %}
+        <tr>
+          <td style="font-weight:600;font-size:0.85rem;">{{ b.title }}</td>
+          <td style="font-size:0.85rem;">{{ b.customer_name }}</td>
+          <td><span style="color:var(--gray);font-size:0.78rem;">@{{ b.username }}</span></td>
+          <td>{{ b.quantity }}</td>
+          <td style="font-weight:600;">{{ "%.2f"|format(b.total_amount) }} BRAD</td>
+          <td>
+            {% if b.verification_status == 'pending' %}<span class="badge badge-yellow">Pending</span>
+            {% elif b.verification_status == 'verified' %}<span class="badge badge-green">Verified</span>
+            {% elif b.verification_status == 'used' %}<span class="badge badge-blue">Used</span>
+            {% elif b.verification_status == 'cancelled' %}<span class="badge badge-red">Cancelled</span>
+            {% else %}<span class="badge badge-gray">{{ b.verification_status }}</span>{% endif %}
+          </td>
+          <td style="font-size:0.78rem;color:var(--gray);">{{ b.booking_time[:10] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state"><p>No bookings yet.</p></div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}405 — Method Not Allowed{% endblock %}
+{% block content %}
+<div class="error-page">
+  <div>
+    <div class="error-code">405</div>
+    <h1 class="error-title">Method Not Allowed</h1>
+    <p class="error-desc">That action can't be performed this way. Please use the buttons provided in the app.</p>
+    <a href="{{ url_for('home') }}" class="btn btn-primary btn-lg">Back to Home</a>
+  </div>
+</div>
+{% endblock %}

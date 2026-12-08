@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+
+{% block content %}
+
+<!-- Hero -->
+<div class="hero">
+  <div class="hero-bg"></div>
+  <div class="hero-content">
+    <div class="hero-badge">🎬 Now Showing</div>
+    <h1>Experience Cinema<br>Like Never <span class="highlight">Before</span></h1>
+    <p>Book tickets for the latest blockbusters, indie gems, and everything in between. Your seat is waiting.</p>
+    <div class="hero-actions">
+      <a href="#movies" class="btn btn-primary btn-lg">Browse Movies</a>
+      {% if not current_user() %}
+      <a href="{{ url_for('signup') }}" class="btn btn-outline btn-lg">Join Free</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Search -->
+<div class="search-section">
+  <form class="search-bar" action="{{ url_for('home') }}" method="get">
+    <input type="text" name="q" placeholder="Search by movie, genre, or director..." value="{{ search }}" id="liveSearch">
+    {% if genre_filter %}<input type="hidden" name="genre" value="{{ genre_filter }}">{% endif %}
+    <button type="submit" class="btn btn-primary">Search</button>
+  </form>
+  {% if genres %}
+  <div class="genre-chips">
+    <a href="{{ url_for('home', q=search) }}" class="genre-chip {% if not genre_filter %}active{% endif %}">All</a>
+    {% for g in genres %}
+    <a href="{{ url_for('home', q=search, genre=g) }}" class="genre-chip {% if genre_filter==g %}active{% endif %}"{% if genre_filter==g %} aria-current="true"{% endif %}>{{ g }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<!-- Featured -->
+{% if featured and not search and not genre_filter %}
+<section class="section section-tight-bottom">
+  <div class="featured-carousel" id="featuredCarousel">
+    {% for movie in featured %}
+    <div class="featured-slide {% if loop.first %}active{% endif %}">
+      {% if movie.poster_url %}
+      <img class="featured-img" src="{{ movie.poster_url }}" alt="{{ movie.title }}">
+      {% else %}
+      <div class="featured-img" style="background:var(--bg3);display:flex;align-items:center;justify-content:center;font-size:5rem;">🎬</div>
+      {% endif %}
+      <div class="featured-overlay">
+        <div class="featured-info">
+          <span class="movie-genre-badge">{{ movie.genre }}</span>
+          <h2>{{ movie.title }}</h2>
+          <p>{{ movie.description }}</p>
+          <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
+            <a href="{{ url_for('movie_details', movie_id=movie.id) }}" class="btn btn-primary">Book Now</a>
+            <span style="color:#fbbf24;font-size:0.9rem;">★ {{ movie.rating }}</span>
+            <span style="color:var(--gray);font-size:0.85rem;">{{ movie.duration }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+    <div class="carousel-dots">
+      {% for movie in featured %}
+      <button class="carousel-dot {% if loop.first %}active{% endif %}"></button>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<!-- Trending -->
+{% if trending and not search %}
+<section class="section" id="movies">
+  <div class="section-header">
+    <h2 class="section-title">🔥 Trending <span class="accent">Now</span></h2>
+    <a href="{{ url_for('home') }}" class="section-link">View All →</a>
+  </div>
+  <div class="movies-grid">
+    {% for movie in trending %}
+    {% include "_movie_card.html" %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<!-- Search Results -->
+{% if search or genre_filter %}
+<section class="section" id="movies">
+  <div class="section-header">
+    <h2 class="section-title">
+      {% if search %}Results for "<span class="accent">{{ search }}</span>"{% else %}{{ genre_filter }} Movies{% endif %}
+      <span class="count-note">({{ all_movies|length }})</span>
+    </h2>
+    <a href="{{ url_for('home') }}" class="section-link muted-link">Clear ✕</a>
+  </div>
+  {% if all_movies %}
+  <div class="movies-grid">
+    {% for movie in all_movies %}
+    {% include "_movie_card.html" %}
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-icon">🎬</div>
+    <h3>No movies found</h3>
+    <p>Try a different search term or browse all movies.</p>
+    <a href="{{ url_for('home') }}" class="btn btn-primary">Browse All</a>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+<!-- Upcoming -->
+{% if upcoming and not search and not genre_filter %}
+<section class="section section-alt">
+  <div class="section-header">
+    <h2 class="section-title">🗓 Coming <span class="accent">Soon</span></h2>
+  </div>
+  <div class="movies-grid">
+    {% for movie in upcoming %}
+    {% include "_movie_card.html" %}
+    {% endfor %}
+    {% if not upcoming %}
+    <p class="text-gray">No upcoming movies scheduled.</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% endblock %}

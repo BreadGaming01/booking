@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Profile{% endblock %}
+{% block content %}
+{% set u = current_user() %}
+<div class="profile-layout">
+  <!-- Profile Card -->
+  <div>
+    <div class="profile-card">
+      <div class="avatar">{{ u.full_name[0].upper() }}</div>
+      <div class="profile-name">{{ u.full_name }}</div>
+      <div class="profile-username">@{{ u.username }}</div>
+      <div class="profile-stats">
+        <div style="text-align:center;">
+          <div class="pstat-value">🎟</div>
+          <div class="pstat-label">Tickets</div>
+        </div>
+        <div style="text-align:center;">
+          <div class="pstat-value">✓</div>
+          <div class="pstat-label">Member</div>
+        </div>
+      </div>
+      <hr class="divider">
+      <div style="font-size:0.8rem;color:var(--gray);text-align:left;">
+        <div style="margin-bottom:0.4rem;">📧 {{ u.email }}</div>
+        {% if u.phone %}<div style="margin-bottom:0.4rem;">📞 {{ u.phone }}</div>{% endif %}
+        <div>🗓 Joined {{ u.created_at[:10] }}</div>
+      </div>
+    </div>
+    <div style="margin-top:1rem;">
+      <a href="{{ url_for('my_tickets') }}" class="btn btn-ghost w-100" style="justify-content:center;">🎟 My Tickets</a>
+    </div>
+  </div>
+
+  <!-- Edit Profile -->
+  <div>
+    <div class="page-header" style="margin-bottom:1.5rem;">
+      <h1 class="page-title">Edit Profile</h1>
+    </div>
+
+    <div class="card">
+      <div class="card-header">Account Information</div>
+      <div class="card-body">
+        <form method="POST" action="{{ url_for('profile') }}" data-busy>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Full Name</label>
+              <input class="form-control" type="text" name="full_name" value="{{ u.full_name }}" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Username</label>
+              <input class="form-control" type="text" value="{{ u.username }}" disabled style="opacity:0.5;cursor:not-allowed;">
+              <p class="form-hint">Username cannot be changed</p>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Email</label>
+              <input class="form-control" type="email" value="{{ u.email }}" disabled style="opacity:0.5;cursor:not-allowed;">
+              <p class="form-hint">Email cannot be changed</p>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Phone Number</label>
+              <input class="form-control" type="tel" name="phone" value="{{ u.phone or '' }}" placeholder="+1 234 567 8900">
+            </div>
+          </div>
+
+          <hr class="divider">
+          <h3 style="font-size:1rem;font-weight:600;margin-bottom:1rem;">Change Password</h3>
+
+          <div class="form-group">
+            <label class="form-label">Current Password <span style="color:var(--danger);">*</span></label>
+            <input class="form-control" type="password" name="current_password" placeholder="Required to save changes" autocomplete="current-password" required>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">New Password</label>
+              <input class="form-control" type="password" name="new_password" placeholder="Leave blank to keep current" minlength="8" maxlength="128" autocomplete="new-password">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Confirm New Password</label>
+              <input class="form-control" type="password" name="confirm_new_password" placeholder="Repeat new password">
+            </div>
+          </div>
+
+          <div style="display:flex;gap:1rem;">
+            <button type="submit" class="btn btn-primary">Save Changes</button>
+            <a href="{{ url_for('dashboard') }}" class="btn btn-ghost">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:1.25rem;border-color:rgba(239,68,68,0.3);">
+      <div class="card-header" style="color:var(--danger);">⚠ Danger Zone</div>
+      <div class="card-body">
+        <p style="font-size:0.875rem;color:var(--gray);margin-bottom:1rem;">Once you log out, you will need your credentials to log back in.</p>
+        <form method="POST" action="{{ url_for('logout') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-danger btn-sm">Logout from all sessions</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

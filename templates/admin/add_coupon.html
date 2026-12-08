@@ -1,0 +1,94 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}New Coupon{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <a href="{{ url_for('admin_coupons') }}" style="color:var(--gray);font-size:0.85rem;">← Back to Coupons</a>
+    <h1 class="page-title" style="margin-top:0.25rem;">Create New Coupon</h1>
+  </div>
+</div>
+
+<div class="card" style="max-width:560px;">
+  <div class="card-body">
+    <form method="POST" action="{{ url_for('admin_add_coupon') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label class="form-label">Coupon Code <span style="color:var(--danger);">*</span></label>
+        <input class="form-control" type="text" name="code"
+          value="{{ form.get('code','') }}"
+          placeholder="e.g. SUMMER30, FREE100, VIP50"
+          style="text-transform:uppercase;letter-spacing:1px;font-weight:700;font-size:1rem;"
+          required autofocus autocomplete="off">
+        <p class="form-hint">Letters and numbers only. Will be stored in UPPERCASE.</p>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Discount Type <span style="color:var(--danger);">*</span></label>
+          <select class="form-control" name="discount_type" id="discountType">
+            <option value="percent" {% if form.get('discount_type','percent')=='percent' %}selected{% endif %}>Percentage (%)</option>
+            <option value="fixed"   {% if form.get('discount_type')=='fixed' %}selected{% endif %}>Fixed Amount (BRAD)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Discount Value <span style="color:var(--danger);">*</span></label>
+          <input class="form-control" type="number" name="discount_value"
+            value="{{ form.get('discount_value','') }}"
+            placeholder="e.g. 20" min="0.01" step="0.01" required id="discountValue">
+          <p class="form-hint" id="valueHint">Enter a value between 1 and 100</p>
+        </div>
+      </div>
+
+      <!-- Free ticket tip -->
+      <div id="freeTip" style="display:none;background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.3);border-radius:8px;padding:0.75rem 1rem;margin-bottom:1rem;font-size:0.85rem;">
+        🎉 <strong style="color:var(--success);">100% Coupon</strong> — Users with this code will get tickets completely free. Payment will be skipped automatically.
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Maximum Uses</label>
+        <input class="form-control" type="number" name="max_uses"
+          value="{{ form.get('max_uses','0') }}" min="0" placeholder="0 = unlimited">
+        <p class="form-hint">Set to 0 for unlimited uses. Set to 1 for a one-time-use coupon.</p>
+      </div>
+
+      <div style="display:flex;gap:1rem;margin-top:0.5rem;">
+        <button type="submit" class="btn btn-primary btn-lg">Create Coupon</button>
+        <a href="{{ url_for('admin_coupons') }}" class="btn btn-ghost btn-lg">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+  function updateHint() {
+    const type  = document.getElementById("discountType").value;
+    const hint  = document.getElementById("valueHint");
+    const input = document.getElementById("discountValue");
+    if (type === "percent") {
+      hint.textContent   = "Enter a value between 1 and 100 (100 = completely free)";
+      input.max          = "100";
+      input.placeholder  = "e.g. 20";
+    } else {
+      hint.textContent   = "Fixed amount in BRAD to deduct from the total";
+      input.max          = "";
+      input.placeholder  = "e.g. 5.00";
+    }
+    checkFree();
+  }
+
+  function checkFree() {
+    const type  = document.getElementById("discountType").value;
+    const val   = parseFloat(document.getElementById("discountValue").value);
+    const tip   = document.getElementById("freeTip");
+    tip.style.display = (type === "percent" && val === 100) ? "block" : "none";
+  }
+
+  document.getElementById("discountValue")?.addEventListener("input", checkFree);
+  document.getElementById("discountType")?.addEventListener("change", () => { updateHint(); checkFree(); });
+  updateHint();
+</script>
+{% endblock %}

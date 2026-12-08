@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Chaddinox{% endblock %} — Book Movies. Enjoy Entertainment.</title>
+  <meta name="description" content="Chaddinox — Book your cinema tickets online. Fast, easy, and secure.">
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<!-- Navbar -->
+<nav class="navbar" aria-label="Main navigation">
+  <a href="{{ url_for('home') }}" class="navbar-brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 9.5 23 16l-10.5 6.5z" fill="currentColor"/></svg><span class="brand-word">Chadd<span class="brand-accent">inox</span></span>
+  </a>
+
+  <form class="navbar-search" action="{{ url_for('home') }}" method="get" role="search">
+    <label class="sr-only" for="nav-search">Search movies</label>
+    <span class="search-icon" aria-hidden="true">🔍</span>
+    <input type="text" id="nav-search" name="q" placeholder="Search movies..." value="{{ request.args.get('q','') }}">
+  </form>
+
+  <ul class="navbar-nav" id="navMenu">
+    <li><a href="{{ url_for('home') }}" {% if request.endpoint=='home' %}class="active" aria-current="page"{% endif %}>Home</a></li>
+    {% if current_user() %}
+      {% if current_user().is_admin %}
+        <li><a href="{{ url_for('admin_dashboard') }}" {% if request.endpoint and request.endpoint.startswith('admin') %}class="active" aria-current="page"{% endif %}>Admin</a></li>
+      {% else %}
+        <li><a href="{{ url_for('dashboard') }}" {% if request.endpoint=='dashboard' %}class="active" aria-current="page"{% endif %}>Dashboard</a></li>
+        <li><a href="{{ url_for('my_tickets') }}" {% if request.endpoint=='my_tickets' %}class="active" aria-current="page"{% endif %}>My Tickets</a></li>
+        <li><a href="{{ url_for('profile') }}" {% if request.endpoint=='profile' %}class="active" aria-current="page"{% endif %}>Profile</a></li>
+      {% endif %}
+      <li>
+        <form method="POST" action="{{ url_for('logout') }}" class="nav-logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="nav-link-button">Logout</button>
+        </form>
+      </li>
+    {% else %}
+      <li><a href="{{ url_for('contact') }}" {% if request.endpoint=='contact' %}class="active" aria-current="page"{% endif %}>Contact</a></li>
+      <li><a href="{{ url_for('login') }}">Login</a></li>
+      <li><a href="{{ url_for('signup') }}" class="nav-cta">Sign Up</a></li>
+    {% endif %}
+  </ul>
+
+  <button class="hamburger" id="hamburger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="navMenu">
+    <span></span><span></span><span></span>
+  </button>
+</nav>
+
+<!-- Flash Messages -->
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+  <div class="flash-container" role="status" aria-live="polite">
+    {% for cat, msg in messages %}
+    <div class="flash flash-{{ cat }}">
+      <span aria-hidden="true">{% if cat=='success' %}✓{% elif cat=='danger' %}✕{% elif cat=='warning' %}⚠{% else %}ℹ{% endif %}</span>
+      <span class="flash-text">{{ msg }}</span>
+      <button class="flash-close" type="button" aria-label="Dismiss message">✕</button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endwith %}
+
+<!-- Main -->
+<main id="main">
+{% block content %}{% endblock %}
+</main>
+
+<!-- Footer -->
+{% block footer %}
+<footer>
+  <div class="footer-grid">
+    <div>
+      <div class="footer-brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 9.5 23 16l-10.5 6.5z" fill="currentColor"/></svg><span class="brand-word">Chadd<span class="brand-accent">inox</span></span></div>
+      <p class="footer-tagline">Book Movies. Enjoy Entertainment.<br>Your premium cinema booking experience.</p>
+    </div>
+    <div class="footer-col">
+      <h4>Quick Links</h4>
+      <ul>
+        <li><a href="{{ url_for('home') }}">Home</a></li>
+        <li><a href="{{ url_for('contact') }}">Contact</a></li>
+        {% if current_user() %}
+        <li><a href="{{ url_for('my_tickets') }}">My Tickets</a></li>
+        {% endif %}
+      </ul>
+    </div>
+    <div class="footer-col">
+      <h4>Account</h4>
+      <ul>
+        {% if current_user() %}
+        <li><a href="{{ url_for('profile') }}">Profile</a></li>
+        <li>
+          <form method="POST" action="{{ url_for('logout') }}" class="footer-logout">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="footer-link-button">Logout</button>
+          </form>
+        </li>
+        {% else %}
+        <li><a href="{{ url_for('login') }}">Login</a></li>
+        <li><a href="{{ url_for('signup') }}">Sign Up</a></li>
+        {% endif %}
+      </ul>
+    </div>
+    <div class="footer-col">
+      <h4>Genres</h4>
+      <ul>
+        <li><a href="{{ url_for('home', genre='Action') }}">Action</a></li>
+        <li><a href="{{ url_for('home', genre='Drama') }}">Drama</a></li>
+        <li><a href="{{ url_for('home', genre='Sci-Fi') }}">Sci-Fi</a></li>
+        <li><a href="{{ url_for('home', genre='Horror') }}">Horror</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer-bottom">
+    <span>© {{ now().year }} Chaddinox. All rights reserved.</span>
+    <span>Made with ❤️ for cinema lovers</span>
+  </div>
+</footer>
+{% endblock %}
+
+<script src="{{ url_for('static', filename='js/script.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
