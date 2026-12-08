@@ -874,7 +874,13 @@ def register_routes(app: Flask) -> None:
                 flash("Your account has been blocked. Please contact support.", "danger")
                 return render_template("login.html", form=form), 403
 
+            # Preserve the CSRF token from the form submission across session clear/regenerate
+            # to prevent 400 "session expired" errors after admin login with "remember me"
+            old_csrf = session.get("_csrf_token")
             start_session(user, permanent=bool(remember))
+            # Restore the original CSRF token so subsequent requests don't fail verification
+            if old_csrf:
+                session["_csrf_token"] = old_csrf
             flash(f"Welcome back, {user['full_name']}!", "success")
             next_url = request.args.get("next")
             if next_url and is_safe_url(next_url):
