@@ -88,6 +88,7 @@ Copy `.env.example` to `.env`. Every value is optional; sensible defaults apply.
 | `FLASK_DEBUG` | `0` | Never enable in production. |
 | `PENDING_HOLD_MINUTES` | `30` | Unpaid bookings release their seats after this window. `0` disables expiry. |
 | `AUTO_CONFIRM_TICKETS` | `1` | Confirm paid tickets automatically so they can be scanned and used. Set to `0` for manual verification. |
+| `CFB_SANDBOX` | `1` if no token | Seed Sandbox mode on first run. Admin → CFB Settings overrides it at runtime. |
 | `SESSION_LIFETIME_DAYS` | `30` | Days a normal session stays valid; the expiry slides on every request. |
 | `REMEMBER_LIFETIME_DAYS` | `365` | Days a "keep me signed in" session stays valid. |
 | `MAX_TICKETS_PER_BOOKING` | `10` | Upper limit per order. |
@@ -107,6 +108,10 @@ Admins choose the payment mode in **Admin → CFB Settings**:
 | **Live CFB Gateway** | The app calls `GET <base>/api/pay/initiate`, redirects the customer to the returned payment page, then verifies with `GET <base>/api/pay/verify` before confirming the ticket. Requires a reachable base URL and a valid token. |
 
 The default is Sandbox when no token is configured. When you save Live mode the app probes the base URL and warns you if it returns an error, so an expired tunnel or Replit URL is obvious immediately. If a live payment attempt cannot reach the gateway and `ALLOW_DEMO_PAYMENTS=1`, the app opens the sandbox checkout automatically instead of leaving the booking pending. A successful payment confirms the ticket automatically; staff then scan the code in **Admin → Verify Ticket** and mark it used at the entrance.
+
+## Data storage and admin settings
+
+Admin changes (CFB URL, token, payment mode, movies, coupons, users) are saved in `db.json`. The file is intentionally in `.gitignore` because it contains customer data, and `.env`/`.secret_key` are ignored because they contain secrets. Keep `db.json` on a persistent disk (or set `DATABASE_PATH`) so settings survive a redeploy. To seed payment settings on a fresh clone, copy `.env.example` to `.env` and set `CFB_BASE_URL`, `CFB_TOKEN` and `CFB_SANDBOX`.
 
 ## Data storage
 
@@ -180,16 +185,19 @@ tests/                 Pytest suite
 
 ### Confirm you are running the current build
 
-Open `/healthz`. A current build returns `"version": "2.4.0"` together with the session and ticket settings. The footer also shows `v2.4.0`. If `/healthz` is missing or the version is older, an old process is still running: stop it and start the app again.
+Open `/healthz`. A current build returns `"version": "2.5.0"` together with the session and ticket settings. The footer also shows `v2.5.0`. If `/healthz` is missing or the version is older, an old process is still running: stop it and start the app again.
 
 ### "400 session expired" on login or admin forms
 
 That message means the browser sent a form whose CSRF token does not match the session cookie that rendered it. The app now handles the usual causes automatically:
 
+- The session cookie is named `chaddinox_session`, so another Flask app on the same host or port cannot overwrite it.
 - A stable key is stored in `.secret_key` when `SECRET_KEY` is unset, so restarts and multiple gunicorn workers share sessions.
 - Session cookies are marked `Secure` only when the request is HTTPS, so plain `http://<lan-ip>:5000` works even if an old `.env` still contains `SESSION_COOKIE_SECURE=1`.
 - HTML responses use `Cache-Control: no-store`, preventing a stale form from being submitted after logout.
 - When a token really is stale, the app redirects back with a fresh form and a warning instead of a dead-end error page.
+- A same-origin login POST is accepted even if the old session cookie was lost, so a stale login page cannot lock you out. Cross-site posts are still rejected.
+- Old `session` cookies from earlier versions are deleted automatically.
 
 If it still happens:
 

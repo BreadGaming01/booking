@@ -690,11 +690,12 @@ def test_csrf_without_cookies_explains_the_problem(app):
 def test_healthz_reports_build_and_session_config(client):
     data = client.get("/healthz").get_json()
     assert data["status"] == "ok"
-    assert data["version"] == "2.4.0"
+    assert data["version"] == "2.5.0"
     assert data["auto_confirm_tickets"] is True
     assert data["session_lifetime_days"] == 30
     assert data["remember_lifetime_days"] == 365
     assert data["secret_key_source"] in {"env", "file"}
+    assert data["session_cookie_name"] == "chaddinox_session"
 
 
 def test_sandbox_checkout_rejects_invalid_card(app, client):
@@ -768,3 +769,40 @@ def test_gateway_failure_falls_back_to_sandbox(app, client):
     page = client.get(f"/pay/{booking_id}/cfb")
     assert page.status_code == 200
     assert b"CFB Sandbox" in page.data
+
+
+def test_session_cookie_uses_a_namespaced_name(client):
+    token = get_csrf(client, "/login")
+    response = client.post(
+        "/login",
+        data={"csrf_token": token, "identifier": "admin", "password": "Admin@1234"},
+    )
+    assert response.status_code == 302
+    assert "chaddinox_session=" in response.headers.get("Set-Cookie", "")
+
+
+def test_legacy_session_cookie_is_cleared(client):
+    client.set_cookie("session", "legacy-cookie")
+    response = client.get("/")
+    cookies = response.headers.getlist("Set-Cookie")
+    assert any(cookie.startswith("session=;") for cookie in cookies)
+
+
+def test_login_accepts_same_origin_post_with_a_lost_session(app):
+    anonymous = app.test_client()
+    response = anonymous.post(
+        "/login",
+        data={"identifier": "admin", "password": "Admin@1234"},
+        headers={"Origin": "http://localhost"},
+    )
+    assert response.status_code == 302
+
+
+def test_login_rejects_cross_origin_post_with_a_lost_session(app):
+    anonymous = app.test_client()
+    response = anonymous.post(
+        "/login",
+        data={"identifier": "admin", "password": "Admin@1234"},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert response.status_code == 400

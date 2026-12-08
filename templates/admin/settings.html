@@ -84,6 +84,10 @@
         </div>
       </div>
       {% endif %}
+      <form method="POST" action="{{ url_for('admin_settings_test') }}" style="margin-top:0.85rem;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-ghost btn-sm">🔌 Test Gateway Connection</button>
+      </form>
     </div>
   </div>
 

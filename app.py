@@ -41,7 +41,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.5.0"
 SECRET_KEY_FILE = os.path.join(BASE_DIR, ".secret_key")
 
 
@@ -128,6 +128,13 @@ class StorageError(RuntimeError):
     """Raised when the data file cannot be read safely."""
 
 
+def _env_flag(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 def empty_db() -> dict:
     return {
         "users": [],
@@ -138,7 +145,9 @@ def empty_db() -> dict:
         "settings": {
             "cfb_token": os.environ.get("CFB_TOKEN", ""),
             "cfb_base_url": os.environ.get("CFB_BASE_URL", "https://cfb.com"),
-            "cfb_sandbox": not bool(os.environ.get("CFB_TOKEN", "")),
+            "cfb_sandbox": _env_flag(
+                "CFB_SANDBOX", not bool(os.environ.get("CFB_TOKEN", ""))
+            ),
         },
     }
 
@@ -153,7 +162,10 @@ def _normalise_db(data: dict) -> dict:
         data["settings"] = {}
     data["settings"].setdefault("cfb_token", os.environ.get("CFB_TOKEN", ""))
     data["settings"].setdefault("cfb_base_url", "https://cfb.com")
-    data["settings"].setdefault("cfb_sandbox", not bool(data["settings"].get("cfb_token")))
+    data["settings"].setdefault(
+        "cfb_sandbox",
+        _env_flag("CFB_SANDBOX", not bool(data["settings"].get("cfb_token"))),
+    )
     return data
 
 
@@ -435,17 +447,33 @@ class CsrfError(Exception):
 def verify_csrf() -> None:
     expected = session.get("_csrf_token")
     supplied = _csrf_supplied()
-    if not expected or not supplied or not secrets.compare_digest(expected, supplied):
-        current_app.logger.warning(
-            "CSRF check failed for %s %s (session token %s, submitted token %s)",
-            request.method,
-            request.path,
-            "present" if expected else "missing",
-            "present" if supplied else "missing",
-        )
-        raise CsrfError(
-            "Your session expired or the form was tampered with. Please try again."
-        )
+    if expected and supplied and secrets.compare_digest(expected, supplied):
+        return
+
+    # A login form can outlive its session cookie (restart, another app on the
+    # same host, or an expired cookie). Accept a same-origin login POST so the
+    # user is not locked out; cross-site submissions still fail.
+    if request.endpoint == "login" and not expected:
+        origin = request.headers.get("Origin") or request.referrer or ""
+        parsed = urlparse(origin)
+        if parsed.scheme in {"http", "https"} and parsed.netloc == request.host:
+            session["_csrf_token"] = supplied or secrets.token_urlsafe(32)
+            current_app.logger.info(
+                "Login accepted with a stale CSRF session from %s", request.host
+            )
+            return
+
+    current_app.logger.warning(
+        "CSRF check failed for %s %s (session token %s, submitted token %s, cookies %s)",
+        request.method,
+        request.path,
+        "present" if expected else "missing",
+        "present" if supplied else "missing",
+        sorted(request.cookies.keys()),
+    )
+    raise CsrfError(
+        "Your session expired or the form was tampered with. Please try again."
+    )
 
 
 def csp_nonce() -> str:
@@ -806,6 +834,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             os.environ.get("REMEMBER_LIFETIME_DAYS"), default=365, minimum=1, maximum=3650
         ),
         SESSION_REFRESH_EACH_REQUEST=True,
+        SESSION_COOKIE_NAME="chaddinox_session",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=False,  # decided per request by SchemeAwareSessionInterface
@@ -888,6 +917,16 @@ def create_app(test_config: dict | None = None) -> Flask:
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         if response.mimetype == "text/html":
             response.headers["Cache-Control"] = "no-store, max-age=0"
+            response.headers["Vary"] = "Cookie"
+        if "session" in request.cookies:
+            response.delete_cookie(
+                "session",
+                path=app.config.get("SESSION_COOKIE_PATH", "/"),
+                domain=app.config.get("SESSION_COOKIE_DOMAIN"),
+                secure=False,
+                httponly=True,
+                samesite=app.config.get("SESSION_COOKIE_SAMESITE"),
+            )
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; "
@@ -1146,8 +1185,9 @@ def register_routes(app: Flask) -> None:
                 "session_lifetime_days": app.config["SESSION_LIFETIME_DAYS"],
                 "remember_lifetime_days": app.config["REMEMBER_LIFETIME_DAYS"],
                 "secret_key_source": "env" if os.environ.get("SECRET_KEY") else "file",
+                "session_cookie_name": app.config["SESSION_COOKIE_NAME"],
                 "session_cookie_received": bool(
-                    request.cookies.get(app.config.get("SESSION_COOKIE_NAME", "session"))
+                    request.cookies.get(app.config["SESSION_COOKIE_NAME"])
                 ),
             }
         )
@@ -2234,6 +2274,32 @@ def register_admin_routes(app: Flask) -> None:
                 else "gateway",
             },
         )
+
+    @app.post("/admin/settings/test")
+    @admin_required
+    def admin_settings_test():
+        settings = db_settings()
+        base = (settings.get("cfb_base_url") or "").strip()
+        if not is_http_url(base):
+            flash("Save a valid gateway URL first.", "danger")
+            return redirect(url_for("admin_settings"))
+        try:
+            response = requests.get(base, timeout=8, allow_redirects=True)
+        except requests.RequestException as exc:
+            app.logger.warning("CFB gateway test failed for %s: %s", base, exc)
+            flash("Gateway could not be reached. Check the URL and network.", "danger")
+        else:
+            if response.status_code >= 400:
+                flash(
+                    f"Gateway responded HTTP {response.status_code}. Live payments will fail.",
+                    "warning",
+                )
+            else:
+                flash(
+                    f"Gateway responded HTTP {response.status_code}. The URL is reachable.",
+                    "success",
+                )
+        return redirect(url_for("admin_settings"))
 
 
 # --------------------------------------------------------------------------- #
