@@ -39,7 +39,7 @@
             {% if booking.verification_status == 'pending' %}
               <span class="badge badge-yellow">⏳ Pending</span>
             {% elif booking.verification_status == 'verified' %}
-              <span class="badge badge-green">✓ Verified</span>
+              <span class="badge badge-green">✓ Confirmed</span>
             {% elif booking.verification_status == 'used' %}
               <span class="badge badge-blue">✔ Used</span>
             {% elif booking.verification_status == 'cancelled' %}
@@ -100,9 +100,11 @@
             {% if booking.verification_status not in ['used', 'cancelled', 'rejected'] %}
             <div class="verify-actions">
               {% if booking.payment_status == 'paid' %}
+              {% if booking.verification_status == 'pending' %}
               <button type="submit" name="action" value="verify" class="btn btn-success">
                 ✓ Verify Ticket
               </button>
+              {% endif %}
               <button type="submit" name="action" value="use" class="btn btn-blue">
                 ✔ Mark as Used
               </button>

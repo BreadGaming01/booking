@@ -12,7 +12,9 @@ Built with Flask and a single JSON data file — no database server to install.
 - Apply percentage or fixed-amount coupons (validated server-side)
 - Pay through the CFB gateway, or a clearly-labelled demo payment when no gateway is configured
 - Ticket page with booking ID and verification code; print or download
-- Cancel a pending booking and release its seats automatically
+- Paid tickets are confirmed automatically, so the verification code is immediately usable at the gate
+- Stay signed in across browser restarts (30 days, one year with "remember me") until you log out
+- Cancel an unused booking (pending or confirmed) and release its seats automatically
 - Dashboard, booking history, profile and password management
 - Contact form that creates a real message for staff
 
@@ -20,7 +22,7 @@ Built with Flask and a single JSON data file — no database server to install.
 - Dashboard with revenue, bookings, genre and daily charts
 - Movie CRUD with poster upload (type/size validated) or poster URL
 - Booking search and status filtering
-- Ticket verification workflow: verify → use → done, with payment checks
+- Ticket verification workflow: scan a confirmed ticket and mark it used (or verify/reject manually when auto-confirm is disabled)
 - Coupon management with usage limits
 - User management (block/unblock, delete only when no bookings exist)
 - Contact inbox with handled/new states
@@ -85,6 +87,9 @@ Copy `.env.example` to `.env`. Every value is optional; sensible defaults apply.
 | `HOST` / `PORT` | `0.0.0.0` / `5000` | Bind address used by `python app.py`. |
 | `FLASK_DEBUG` | `0` | Never enable in production. |
 | `PENDING_HOLD_MINUTES` | `30` | Unpaid bookings release their seats after this window. `0` disables expiry. |
+| `AUTO_CONFIRM_TICKETS` | `1` | Confirm paid tickets automatically so they can be scanned and used. Set to `0` for manual verification. |
+| `SESSION_LIFETIME_DAYS` | `30` | Days a normal session stays valid; the expiry slides on every request. |
+| `REMEMBER_LIFETIME_DAYS` | `365` | Days a "keep me signed in" session stays valid. |
 | `MAX_TICKETS_PER_BOOKING` | `10` | Upper limit per order. |
 | `ALLOW_DEMO_PAYMENTS` | `1` | Allows the simulated payment button when no CFB token is configured. Set `0` in production. |
 | `CFB_TOKEN` / `CFB_BASE_URL` | empty / `https://cfb.com` | Initial gateway settings for a fresh database (also editable in Admin → CFB Settings). |
@@ -155,6 +160,7 @@ tests/                 Pytest suite
 - Authorization is enforced server-side: customers can only see and cancel their own bookings; admin routes require an admin account and reject blocked users.
 - Content-Security-Policy with per-request nonces, `X-Frame-Options: DENY`, `nosniff` and a restrictive referrer policy are sent on every response.
 - Login, signup, booking, coupon and contact endpoints are rate limited per client IP.
+- Sessions are persistent (30 days, 365 with "remember me") and refreshed on each request; logging out clears the cookie.
 - Uploads are restricted to PNG/JPG/WEBP/GIF, checked by magic bytes and capped at 5 MB.
 - Payment callbacks are verified server-side and **fail closed** if the gateway cannot be reached.
 - Money and seat counts are recalculated on the server; client-side totals are display-only.
@@ -186,6 +192,7 @@ If it still happens:
 - Rate limiting is in-memory per worker; use Redis for a multi-worker, multi-host deployment.
 - Email/SMS notifications are not sent; tickets are shown in-app and can be printed.
 - The cinema model sells tickets per movie, not per showtime — this matches the original application.
+- Tickets are auto-confirmed after payment by default. Set `AUTO_CONFIRM_TICKETS=0` if staff must check every payment before a ticket becomes valid.
 - Real payments require a configured CFB gateway; demo mode must be disabled in production.
 
 ## License

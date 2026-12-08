@@ -17,7 +17,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import urljoin, urlparse
 
@@ -85,6 +85,16 @@ class SchemeAwareSessionInterface(SecureCookieSessionInterface):
             return bool(request.is_secure)
         except RuntimeError:
             return False
+
+    def get_expiration_time(self, app: Flask, session) -> datetime | None:
+        if not session.permanent:
+            return None
+        days = (
+            app.config["REMEMBER_LIFETIME_DAYS"]
+            if session.get("_remember")
+            else app.config["SESSION_LIFETIME_DAYS"]
+        )
+        return datetime.now(timezone.utc) + timedelta(days=days)
 
 
 try:  # optional convenience: load .env when python-dotenv is installed
@@ -305,6 +315,39 @@ def db_update_settings(**updates) -> None:
         data.setdefault("settings", {}).update(updates)
 
 
+def mark_booking_paid(booking_id: int) -> None:
+    booking = db_find_one("bookings", id=booking_id)
+    updates = {"payment_status": "paid"}
+    if (
+        current_app.config["AUTO_CONFIRM_TICKETS"]
+        and booking
+        and booking.get("verification_status") == "pending"
+    ):
+        updates.update(verification_status="verified", verified_at=_now(), verified_by="auto")
+    db_update("bookings", booking_id, **updates)
+
+
+def auto_confirm_paid_bookings() -> int:
+    """Confirm paid tickets that are still pending (covers data from older versions)."""
+    if not current_app.config["AUTO_CONFIRM_TICKETS"]:
+        return 0
+    confirmed = 0
+    for booking in db_all("bookings"):
+        if (
+            booking.get("payment_status") == "paid"
+            and booking.get("verification_status") == "pending"
+        ):
+            db_update(
+                "bookings",
+                booking["id"],
+                verification_status="verified",
+                verified_at=booking.get("verified_at") or _now(),
+                verified_by=booking.get("verified_by") or "auto",
+            )
+            confirmed += 1
+    return confirmed
+
+
 # --------------------------------------------------------------------------- #
 # Validation helpers
 # --------------------------------------------------------------------------- #
@@ -497,9 +540,11 @@ def admin_required(view):
 
 
 def start_session(user: dict, permanent: bool) -> None:
+    """Create a persistent session; ``permanent`` selects the 1-year lifetime."""
     session.clear()
     session["user_id"] = user["id"]
-    session.permanent = bool(permanent)
+    session["_remember"] = bool(permanent)
+    session.permanent = True
     csrf_token()  # rotate token after privilege change
 
 
@@ -738,7 +783,14 @@ def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__, instance_relative_config=False)
     app.config.update(
         SECRET_KEY=load_secret_key(),
-        PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+        SESSION_LIFETIME_DAYS=parse_int(
+            os.environ.get("SESSION_LIFETIME_DAYS"), default=30, minimum=1, maximum=3650
+        ),
+        REMEMBER_LIFETIME_DAYS=parse_int(
+            os.environ.get("REMEMBER_LIFETIME_DAYS"), default=365, minimum=1, maximum=3650
+        ),
+        SESSION_REFRESH_EACH_REQUEST=True,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=False,  # decided per request by SchemeAwareSessionInterface
@@ -751,6 +803,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         CSRF_ENABLED=True,
         PENDING_HOLD_MINUTES=parse_int(os.environ.get("PENDING_HOLD_MINUTES"), default=30, minimum=0),
         ALLOW_DEMO_PAYMENTS=_env_bool("ALLOW_DEMO_PAYMENTS", True),
+        AUTO_CONFIRM_TICKETS=_env_bool("AUTO_CONFIRM_TICKETS", True),
         ADMIN_USERNAME=os.environ.get("ADMIN_USERNAME", "admin"),
         ADMIN_EMAIL=os.environ.get("ADMIN_EMAIL", "admin@chaddinox.com"),
         ADMIN_PASSWORD=os.environ.get("ADMIN_PASSWORD", "Admin@1234"),
@@ -780,6 +833,11 @@ def create_app(test_config: dict | None = None) -> Flask:
             admin_email=app.config["ADMIN_EMAIL"],
             seed_demo=app.config["SEED_DEMO_DATA"],
         )
+        if app.config["AUTO_CONFIRM_TICKETS"]:
+            with app.app_context():
+                confirmed = auto_confirm_paid_bookings()
+            if confirmed:
+                app.logger.info("Auto-confirmed %s previously paid ticket(s).", confirmed)
 
     if not os.environ.get("SECRET_KEY"):
         app.logger.warning(
@@ -1251,6 +1309,10 @@ def register_user_routes(app: Flask) -> None:
                     "payment_status": "paid" if total <= 0 else "pending",
                     "payment_session_key": session_key,
                 }
+                if record["payment_status"] == "paid" and app.config["AUTO_CONFIRM_TICKETS"]:
+                    record.update(
+                        verification_status="verified", verified_at=now, verified_by="auto"
+                    )
                 record["id"] = _next_id(data["bookings"])
                 live_movie["available_seats"] = seats - quantity
                 if applied_coupon:
@@ -1360,7 +1422,7 @@ def register_user_routes(app: Flask) -> None:
         if not app.config["ALLOW_DEMO_PAYMENTS"] or settings.get("cfb_token"):
             abort(404)
         if booking.get("payment_status") != "paid":
-            db_update("bookings", booking["id"], payment_status="paid")
+            mark_booking_paid(booking["id"])
             flash("Demo payment recorded. Your ticket is confirmed. 🎟", "success")
         return redirect(url_for("ticket_confirmation", booking_id=booking_id))
 
@@ -1403,7 +1465,7 @@ def register_user_routes(app: Flask) -> None:
             flash("We could not verify that payment. Please contact support with your booking ID.", "danger")
             return redirect(url_for("pay_page", booking_id=booking["booking_id"]))
 
-        db_update("bookings", booking["id"], payment_status="paid")
+        mark_booking_paid(booking["id"])
         flash("Payment successful! Your ticket is confirmed. 🎟", "success")
         return redirect(url_for("ticket_confirmation", booking_id=booking["booking_id"]))
 
@@ -1477,8 +1539,8 @@ def register_user_routes(app: Flask) -> None:
             )
             if not booking:
                 abort(404)
-            if booking.get("verification_status") != "pending":
-                flash("Only tickets that are pending verification can be cancelled.", "warning")
+            if booking.get("verification_status") not in {"pending", "verified"}:
+                flash("Used, cancelled or rejected tickets cannot be cancelled.", "warning")
                 return redirect(url_for("my_tickets"))
             booking["verification_status"] = "cancelled"
             booking["cancelled_at"] = _now()

@@ -75,7 +75,7 @@
             </td>
             <td>
               {% if b.verification_status == 'pending' %}<span class="badge badge-yellow">⏳ Pending</span>
-              {% elif b.verification_status == 'verified' %}<span class="badge badge-green">✓ Verified</span>
+              {% elif b.verification_status == 'verified' %}<span class="badge badge-green">✓ Confirmed</span>
               {% elif b.verification_status == 'used' %}<span class="badge badge-blue">✔ Used</span>
               {% elif b.verification_status == 'cancelled' %}<span class="badge badge-red">✕ Cancelled</span>
               {% elif b.verification_status == 'rejected' %}<span class="badge badge-red">✕ Rejected</span>
@@ -84,7 +84,7 @@
             <td>
               <div class="table-actions">
                 <a href="{{ url_for('ticket_confirmation', booking_id=b.booking_id) }}" class="btn btn-ghost btn-sm">View</a>
-                {% if b.verification_status == 'pending' %}
+                {% if b.verification_status in ['pending', 'verified'] %}
                 <form method="POST" action="{{ url_for('cancel_ticket', booking_id=b.booking_id) }}"
                   data-confirm="Cancel this booking?">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

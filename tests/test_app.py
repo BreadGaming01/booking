@@ -1,7 +1,8 @@
 import io
 import os
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 
 import app as application
 
@@ -559,3 +560,100 @@ def test_session_cookie_is_not_secure_over_http(client):
 def test_html_pages_are_not_cached(client):
     response = client.get("/login")
     assert "no-store" in response.headers.get("Cache-Control", "")
+
+
+def _cookie_expiry(response):
+    cookie = response.headers.get("Set-Cookie", "")
+    match = re.search(r"Expires=([^;]+)", cookie)
+    assert match, f"no Expires in cookie: {cookie}"
+    return parsedate_to_datetime(match.group(1))
+
+
+def test_session_survives_browser_close_without_remember(client):
+    token = get_csrf(client, "/login")
+    response = client.post(
+        "/login",
+        data={"csrf_token": token, "identifier": "admin", "password": "Admin@1234"},
+    )
+    assert response.status_code == 302
+    assert _cookie_expiry(response) > datetime.now(timezone.utc) + timedelta(days=20)
+
+
+def test_remember_me_uses_the_long_lifetime(client):
+    token = get_csrf(client, "/login")
+    response = client.post(
+        "/login",
+        data={
+            "csrf_token": token,
+            "identifier": "admin",
+            "password": "Admin@1234",
+            "remember": "on",
+        },
+    )
+    assert response.status_code == 302
+    assert _cookie_expiry(response) > datetime.now(timezone.utc) + timedelta(days=300)
+
+
+def test_paid_ticket_is_auto_confirmed_and_usable(app, client):
+    signup(client)
+    response = create_booking(client, quantity=1)
+    booking_id = response.headers["Location"].rsplit("/", 1)[-1]
+
+    pay = client.post(
+        f"/pay/{booking_id}/demo", data={"csrf_token": get_csrf(client, f"/pay/{booking_id}")}
+    )
+    assert pay.status_code == 302
+
+    booking = next(b for b in read_db(app)["bookings"] if b["booking_id"] == booking_id)
+    assert booking["payment_status"] == "paid"
+    assert booking["verification_status"] == "verified"
+    assert booking["verified_by"] == "auto"
+
+    ticket = client.get(f"/ticket/{booking_id}")
+    assert ticket.status_code == 200
+    assert b"Confirmed" in ticket.data
+
+    logout(client)
+    login_admin(client)
+    csrf = get_csrf(client, "/admin/verify-ticket")
+    used = client.post(
+        "/admin/verify-ticket",
+        data={"csrf_token": csrf, "code": booking["verification_code"], "action": "use"},
+    )
+    assert used.status_code == 200
+    assert next(
+        b for b in read_db(app)["bookings"] if b["booking_id"] == booking_id
+    )["verification_status"] == "used"
+
+
+def test_auto_confirm_migrates_existing_paid_tickets(app):
+    from app import auto_confirm_paid_bookings, db_insert
+
+    with app.app_context():
+        db_insert(
+            "bookings",
+            {
+                "booking_id": "CHX-OLDPAID",
+                "verification_code": "OLDPAID001",
+                "user_id": 1,
+                "movie_id": 1,
+                "customer_name": "Old Customer",
+                "contact_number": "+1 555 0100",
+                "quantity": 1,
+                "subtotal": 10.0,
+                "discount_amount": 0.0,
+                "coupon_code": "",
+                "total_amount": 10.0,
+                "booking_time": "2024-01-01 10:00:00",
+                "verification_status": "pending",
+                "payment_status": "paid",
+                "payment_session_key": "old-key",
+            },
+        )
+        assert auto_confirm_paid_bookings() == 1
+        booking = next(
+            b for b in read_db(app)["bookings"] if b["booking_id"] == "CHX-OLDPAID"
+        )
+        assert booking["verification_status"] == "verified"
+        assert booking["verified_by"] == "auto"
+        assert auto_confirm_paid_bookings() == 0

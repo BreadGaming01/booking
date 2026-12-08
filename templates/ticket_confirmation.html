@@ -81,7 +81,7 @@
       {% if booking.verification_status == 'pending' %}
         <span class="badge badge-yellow" style="font-size:0.85rem;">⏳ Pending Verification</span>
       {% elif booking.verification_status == 'verified' %}
-        <span class="badge badge-green" style="font-size:0.85rem;">✓ Verified — Ready to Use</span>
+        <span class="badge badge-green" style="font-size:0.85rem;">✓ Confirmed — Ready to Use</span>
       {% elif booking.verification_status == 'used' %}
         <span class="badge badge-blue" style="font-size:0.85rem;">✔ Ticket Used</span>
       {% elif booking.verification_status == 'cancelled' %}
