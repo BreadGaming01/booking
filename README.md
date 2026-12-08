@@ -81,17 +81,16 @@ Copy `.env.example` to `.env`. Every value is optional; sensible defaults apply.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SECRET_KEY` | random per boot | Session signing. **Set a stable value in production** or sessions reset on restart. |
+| `SECRET_KEY` | saved to `.secret_key` | Session signing. When unset, a random key is generated once and stored in `.secret_key` (mode 600), so restarts and multiple workers keep sessions. Set it explicitly in production if you prefer. |
 | `HOST` / `PORT` | `0.0.0.0` / `5000` | Bind address used by `python app.py`. |
 | `FLASK_DEBUG` | `0` | Never enable in production. |
-| `SESSION_COOKIE_SECURE` | `0` | Set to `1` when served over HTTPS. |
 | `PENDING_HOLD_MINUTES` | `30` | Unpaid bookings release their seats after this window. `0` disables expiry. |
 | `MAX_TICKETS_PER_BOOKING` | `10` | Upper limit per order. |
 | `ALLOW_DEMO_PAYMENTS` | `1` | Allows the simulated payment button when no CFB token is configured. Set `0` in production. |
 | `CFB_TOKEN` / `CFB_BASE_URL` | empty / `https://cfb.com` | Initial gateway settings for a fresh database (also editable in Admin → CFB Settings). |
 | `ADMIN_USERNAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin` / `admin@chaddinox.com` / `Admin@1234` | First-run administrator. |
 | `SEED_DEMO_DATA` | `1` | Seeds the sample catalogue when the database has no movies. |
-| `TRUST_PROXY_HEADERS` | `0` | Trust `X-Forwarded-For` for rate limiting only behind a trusted proxy. |
+| `TRUST_PROXY_HEADERS` | `0` | Trust `X-Forwarded-For` / `X-Forwarded-Proto` behind a reverse proxy (client IP and HTTPS detection). |
 
 ## Data storage
 
@@ -146,6 +145,7 @@ static/css/style.css   Design system and responsive layout
 static/js/script.js    Progressive enhancement (nav, carousel, charts, busy forms)
 static/uploads/        Uploaded movie posters
 tests/                 Pytest suite
+.secret_key            Auto-generated session key (created on first start; not committed)
 ```
 
 ## Security notes
@@ -158,6 +158,27 @@ tests/                 Pytest suite
 - Uploads are restricted to PNG/JPG/WEBP/GIF, checked by magic bytes and capped at 5 MB.
 - Payment callbacks are verified server-side and **fail closed** if the gateway cannot be reached.
 - Money and seat counts are recalculated on the server; client-side totals are display-only.
+
+## Troubleshooting
+
+### "400 session expired" on login or admin forms
+
+That message means the browser sent a form whose CSRF token does not match the session cookie that rendered it. The app now handles the usual causes automatically:
+
+- A stable key is stored in `.secret_key` when `SECRET_KEY` is unset, so restarts and multiple gunicorn workers share sessions.
+- Session cookies are marked `Secure` only when the request is HTTPS, so plain `http://<lan-ip>:5000` works even if an old `.env` still contains `SESSION_COOKIE_SECURE=1`.
+- HTML responses use `Cache-Control: no-store`, preventing a stale form from being submitted after logout.
+- When a token really is stale, the app redirects back with a fresh form and a warning instead of a dead-end error page.
+
+If it still happens:
+
+1. Clear cookies for the site once (or use a private window) and reload `/login`.
+2. Keep `SECRET_KEY` stable between starts and make sure every worker loads the same `.env`.
+3. Changing `SECRET_KEY` invalidates all existing sessions by design.
+4. Check the log line `CSRF check failed ...`:
+   - `session token missing` — the browser is not sending cookies (blocked cookies, embedded third-party iframe, or a proxy stripping `Set-Cookie`).
+   - `submitted token missing` — the page was cached or old; reload it.
+5. Open the app in a normal browser tab rather than an embedded preview iframe, which can block third-party cookies.
 
 ## Known limitations
 

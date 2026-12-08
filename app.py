@@ -36,9 +36,56 @@ from flask import (
     session,
     url_for,
 )
+from flask.sessions import SecureCookieSessionInterface
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+SECRET_KEY_FILE = os.path.join(BASE_DIR, ".secret_key")
+
+
+def load_secret_key(path: str | None = None) -> str:
+    """Return a stable secret key, persisting an auto-generated one.
+
+    A per-process random key (the previous behaviour) invalidates every session
+    when the app restarts or runs with several workers, which shows up as random
+    "session expired" errors on login and admin forms.
+    """
+    env_key = (os.environ.get("SECRET_KEY") or "").strip()
+    if env_key:
+        return env_key
+    key_path = path or SECRET_KEY_FILE
+    try:
+        with open(key_path, "r", encoding="utf-8") as handle:
+            stored = handle.read().strip()
+        if len(stored) >= 32:
+            return stored
+    except OSError:
+        pass
+    key = secrets.token_hex(32)
+    try:
+        fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(key)
+    except OSError:
+        pass
+    return key
+
+
+class SchemeAwareSessionInterface(SecureCookieSessionInterface):
+    """Mark the session cookie Secure only when the request used HTTPS.
+
+    A static SESSION_COOKIE_SECURE=1 silently drops the cookie on plain HTTP LAN
+    addresses (every POST then fails the CSRF check); 0 would omit the flag
+    behind an HTTPS reverse proxy. Detecting the scheme per request handles both.
+    """
+
+    def get_cookie_secure(self, app: Flask) -> bool:
+        try:
+            return bool(request.is_secure)
+        except RuntimeError:
+            return False
+
 
 try:  # optional convenience: load .env when python-dotenv is installed
     from dotenv import load_dotenv
@@ -323,14 +370,23 @@ def _csrf_supplied() -> str:
     return request.form.get("csrf_token") or request.headers.get("X-CSRF-Token", "")
 
 
+class CsrfError(Exception):
+    """Raised when a state-changing request fails the CSRF check."""
+
+
 def verify_csrf() -> None:
     expected = session.get("_csrf_token")
     supplied = _csrf_supplied()
     if not expected or not supplied or not secrets.compare_digest(expected, supplied):
-        abort(
-            400,
-            description="Your session expired or the form was tampered with. "
-            "Please reload the page and try again.",
+        current_app.logger.warning(
+            "CSRF check failed for %s %s (session token %s, submitted token %s)",
+            request.method,
+            request.path,
+            "present" if expected else "missing",
+            "present" if supplied else "missing",
+        )
+        raise CsrfError(
+            "Your session expired or the form was tampered with. Please try again."
         )
 
 
@@ -383,6 +439,8 @@ def rate_limit(bucket: str, limit: int, window: int = 900):
     def decorator(view):
         @wraps(view)
         def wrapped(*args, **kwargs):
+            if request.method in {"GET", "HEAD", "OPTIONS"}:
+                return view(*args, **kwargs)
             allowed, retry_after = rate_limiter.allow(bucket, client_ip(), limit, window)
             if not allowed:
                 response = app.response_class(
@@ -679,11 +737,11 @@ def _env_bool(name: str, default: bool = False) -> bool:
 def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__, instance_relative_config=False)
     app.config.update(
-        SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
+        SECRET_KEY=load_secret_key(),
         PERMANENT_SESSION_LIFETIME=timedelta(days=7),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
-        SESSION_COOKIE_SECURE=_env_bool("SESSION_COOKIE_SECURE"),
+        SESSION_COOKIE_SECURE=False,  # decided per request by SchemeAwareSessionInterface
         MAX_CONTENT_LENGTH=MAX_UPLOAD_BYTES + 64 * 1024,
         UPLOAD_FOLDER=UPLOAD_FOLDER,
         MAX_TICKETS_PER_BOOKING=parse_int(
@@ -701,6 +759,11 @@ def create_app(test_config: dict | None = None) -> Flask:
     )
     if test_config:
         app.config.update(test_config)
+
+    if _env_bool("TRUST_PROXY_HEADERS", False):
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+    app.session_interface = SchemeAwareSessionInterface()
 
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -720,8 +783,9 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     if not os.environ.get("SECRET_KEY"):
         app.logger.warning(
-            "SECRET_KEY is not set; using a random key. Sessions reset on restart. "
-            "Set SECRET_KEY in production."
+            "SECRET_KEY is not set; using the persisted key in %s. "
+            "Set SECRET_KEY explicitly in production.",
+            SECRET_KEY_FILE,
         )
 
     # -- request lifecycle ------------------------------------------------- #
@@ -737,6 +801,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if response.mimetype == "text/html":
+            response.headers["Cache-Control"] = "no-store, max-age=0"
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; "
@@ -1983,6 +2049,34 @@ def register_admin_routes(app: Flask) -> None:
 # Error handlers
 # --------------------------------------------------------------------------- #
 def register_error_handlers(app: Flask) -> None:
+    @app.errorhandler(CsrfError)
+    def csrf_failed(error):
+        wants_json = (
+            request.is_json
+            or request.path.startswith("/api/")
+            or request.accept_mimetypes.best == "application/json"
+        )
+        if wants_json:
+            return jsonify(error="csrf_failed", message=str(error)), 400
+
+        flash("Your session expired before the form was submitted. Please try again.", "warning")
+        user = current_user()
+        target = url_for("login")
+        if user:
+            target = url_for("admin_dashboard") if user.get("is_admin") else url_for("dashboard")
+        next_url = request.args.get("next")
+        if request.endpoint == "login":
+            target = (
+                url_for("login", next=next_url)
+                if next_url and is_safe_url(next_url)
+                else url_for("login")
+            )
+        elif request.referrer:
+            parsed = urlparse(request.referrer)
+            if parsed.netloc == request.host and parsed.path:
+                target = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        return redirect(target, code=303)
+
     @app.errorhandler(400)
     def bad_request(error):
         message = getattr(error, "description", "Bad request.")

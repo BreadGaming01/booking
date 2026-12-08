@@ -5,6 +5,7 @@ __pycache__
 tests
 *.pyc
 .env
+.secret_key
 db.json
 db.json.lock
 db.json.corrupt-*

@@ -10,6 +10,7 @@ env/
 .env
 .env.*
 !.env.example
+.secret_key
 
 # Runtime data (contains customer information; never commit it)
 db.json

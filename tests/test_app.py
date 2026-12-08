@@ -1,6 +1,9 @@
 import io
+import os
 import re
 from datetime import datetime, timedelta
+
+import app as application
 
 from conftest import (
     booking_form,
@@ -34,9 +37,14 @@ def test_security_headers(client):
 
 
 def test_csrf_required_for_posts(client):
-    response = client.post("/login", data={"identifier": "admin", "password": "Admin@1234"})
-    assert response.status_code == 400
-    assert b"tampered" in response.data or b"expired" in response.data
+    response = client.post(
+        "/login",
+        data={"identifier": "admin", "password": "Admin@1234"},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"session expired" in response.data.lower()
+    assert client.get("/admin/").status_code == 302
 
 
 def test_signup_validation_and_success(client):
@@ -484,3 +492,70 @@ def test_poster_upload_validation(app, client, tmp_path):
     good = add_with("poster.png", b"\x89PNG\r\n\x1a\n" + b"0" * 64)
     assert good.status_code == 302
     assert list((tmp_path / "posters").glob("poster_*.png"))
+
+
+# --------------------------------------------------------------------------- #
+# Session and CSRF reliability (the "400 session expired" regression)
+# --------------------------------------------------------------------------- #
+def test_secret_key_persists_across_restarts(tmp_path, monkeypatch):
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+    path = str(tmp_path / "secret")
+    first = application.load_secret_key(path)
+    second = application.load_secret_key(path)
+    assert first == second
+    assert len(first) >= 32
+    assert (os.stat(path).st_mode & 0o777) == 0o600
+
+
+def test_app_instances_share_the_persisted_secret_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+    monkeypatch.setattr(application, "SECRET_KEY_FILE", str(tmp_path / "secret"))
+    config = {
+        "TESTING": True,
+        "DATABASE_PATH": str(tmp_path / "shared.json"),
+        "AUTO_INIT_DB": False,
+        "SEED_DEMO_DATA": False,
+    }
+    first = application.create_app(dict(config))
+    second = application.create_app(dict(config))
+    assert first.secret_key == second.secret_key
+
+
+def test_csrf_failure_redirects_back_to_login(client):
+    response = client.post(
+        "/login",
+        data={"csrf_token": "stale", "identifier": "admin", "password": "Admin@1234"},
+    )
+    assert response.status_code == 303
+    assert response.headers["Location"].endswith("/login")
+
+
+def test_csrf_failure_on_api_returns_json(client):
+    response = client.post("/api/validate-coupon", json={"code": "X", "quantity": 1})
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "csrf_failed"
+
+
+def test_remember_me_sets_an_expiring_cookie(client):
+    token = get_csrf(client, "/login")
+    response = client.post(
+        "/login",
+        data={
+            "csrf_token": token,
+            "identifier": "admin",
+            "password": "Admin@1234",
+            "remember": "on",
+        },
+    )
+    assert response.status_code == 302
+    assert "Expires=" in response.headers.get("Set-Cookie", "")
+
+
+def test_session_cookie_is_not_secure_over_http(client):
+    response = client.get("/login")
+    assert "Secure" not in response.headers.get("Set-Cookie", "")
+
+
+def test_html_pages_are_not_cached(client):
+    response = client.get("/login")
+    assert "no-store" in response.headers.get("Cache-Control", "")
