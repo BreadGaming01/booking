@@ -41,7 +41,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.3.0"
 SECRET_KEY_FILE = os.path.join(BASE_DIR, ".secret_key")
 
 
@@ -138,6 +138,7 @@ def empty_db() -> dict:
         "settings": {
             "cfb_token": os.environ.get("CFB_TOKEN", ""),
             "cfb_base_url": os.environ.get("CFB_BASE_URL", "https://cfb.com"),
+            "cfb_sandbox": not bool(os.environ.get("CFB_TOKEN", "")),
         },
     }
 
@@ -152,6 +153,7 @@ def _normalise_db(data: dict) -> dict:
         data["settings"] = {}
     data["settings"].setdefault("cfb_token", os.environ.get("CFB_TOKEN", ""))
     data["settings"].setdefault("cfb_base_url", "https://cfb.com")
+    data["settings"].setdefault("cfb_sandbox", not bool(data["settings"].get("cfb_token")))
     return data
 
 
@@ -376,6 +378,18 @@ def parse_float(value, *, default=None, minimum=None, maximum=None):
     if maximum is not None and parsed > maximum:
         return default
     return parsed
+
+
+def luhn_valid(number: str) -> bool:
+    total = 0
+    for index, char in enumerate(reversed(number)):
+        digit = int(char)
+        if index % 2:
+            digit *= 2
+            if digit > 9:
+                digit -= 9
+        total += digit
+    return total % 10 == 0
 
 
 def is_safe_url(target: str) -> bool:
@@ -1389,6 +1403,10 @@ def register_user_routes(app: Flask) -> None:
 
         movie = db_find_one("movies", id=booking.get("movie_id")) or {}
         settings = db_settings()
+        has_token = bool(settings.get("cfb_token"))
+        sandbox_enabled = bool(
+            settings.get("cfb_sandbox", not has_token)
+        ) and app.config["ALLOW_DEMO_PAYMENTS"]
         return render_template(
             "pay.html",
             booking={
@@ -1396,10 +1414,8 @@ def register_user_routes(app: Flask) -> None:
                 "title": movie.get("title", ""),
                 "ticket_price": movie.get("ticket_price", 0),
             },
-            cfb_configured=bool(settings.get("cfb_token")),
-            demo_allowed=bool(
-                app.config["ALLOW_DEMO_PAYMENTS"] and not settings.get("cfb_token")
-            ),
+            cfb_configured=has_token and not sandbox_enabled,
+            sandbox_enabled=sandbox_enabled,
         )
 
     @app.post("/pay/<booking_id>/start")
@@ -1412,32 +1428,87 @@ def register_user_routes(app: Flask) -> None:
             return redirect(url_for("ticket_confirmation", booking_id=booking_id))
 
         settings = db_settings()
-        if not settings.get("cfb_token"):
-            flash("Payments are not configured yet.", "warning")
+        has_token = bool(settings.get("cfb_token"))
+        if settings.get("cfb_sandbox", not has_token) and app.config["ALLOW_DEMO_PAYMENTS"]:
+            return redirect(url_for("cfb_checkout", booking_id=booking_id))
+        if not has_token:
+            flash("Payments are not configured yet. Ask an administrator to set up CFB.", "warning")
             return redirect(url_for("pay_page", booking_id=booking_id))
         try:
             payment_url = cfb_initiate_payment(
                 settings, booking["total_amount"], booking["payment_session_key"]
             )
         except (requests.RequestException, ValueError) as exc:
-            app.logger.warning("CFB initiate failed for %s: %s", booking_id, exc)
-            flash("The payment provider is unavailable. Please try again shortly.", "danger")
+            app.logger.warning(
+                "CFB initiate failed for %s at %s: %s",
+                booking_id,
+                settings.get("cfb_base_url"),
+                exc,
+            )
+            flash(
+                "The CFB gateway could not be reached. Check the gateway URL in "
+                "Admin → CFB Settings, or switch to Sandbox mode to test the flow.",
+                "danger",
+            )
             return redirect(url_for("pay_page", booking_id=booking_id))
         return redirect(payment_url)
 
-    @app.post("/pay/<booking_id>/demo")
+    @app.route("/pay/<booking_id>/cfb", methods=["GET", "POST"])
     @login_required
-    def payment_demo(booking_id: str):
+    def cfb_checkout(booking_id: str):
         booking = _owned_booking(booking_id)
         if booking.get("user_id") != current_user()["id"]:
             abort(403)
+        if booking.get("payment_status") == "paid":
+            return redirect(url_for("ticket_confirmation", booking_id=booking_id))
+        if booking.get("verification_status") in {"cancelled", "rejected"}:
+            flash("This booking was cancelled and can no longer be paid.", "warning")
+            return redirect(url_for("my_tickets"))
+
         settings = db_settings()
-        if not app.config["ALLOW_DEMO_PAYMENTS"] or settings.get("cfb_token"):
-            abort(404)
-        if booking.get("payment_status") != "paid":
+        has_token = bool(settings.get("cfb_token"))
+        if not settings.get("cfb_sandbox", not has_token) or not app.config["ALLOW_DEMO_PAYMENTS"]:
+            flash("Sandbox payments are disabled. Use the live gateway or contact the cinema.", "warning")
+            return redirect(url_for("pay_page", booking_id=booking_id))
+
+        movie = db_find_one("movies", id=booking.get("movie_id")) or {}
+        context = {
+            "booking": {**booking, "title": movie.get("title", "")},
+            "form": request.form,
+        }
+        if request.method == "POST":
+            verify_csrf()
+            name = (request.form.get("cardholder") or "").strip()
+            number = re.sub(r"\D", "", request.form.get("card_number") or "")
+            expiry = (request.form.get("expiry") or "").strip()
+            cvc = re.sub(r"\D", "", request.form.get("cvc") or "")
+
+            errors = []
+            if not 2 <= len(name) <= 60:
+                errors.append("Enter the cardholder name.")
+            if not 15 <= len(number) <= 16 or not luhn_valid(number):
+                errors.append("Enter a valid test card number (for example 4242 4242 4242 4242).")
+            match = re.fullmatch(r"(0[1-9]|1[0-2])\s*/\s*(\d{2})", expiry)
+            if not match:
+                errors.append("Use MM/YY for the expiry date.")
+            else:
+                month, year = int(match.group(1)), 2000 + int(match.group(2))
+                now = datetime.now()
+                if (year, month) < (now.year, now.month):
+                    errors.append("That card has expired.")
+            if not re.fullmatch(r"\d{3,4}", cvc):
+                errors.append("Enter the 3 or 4 digit CVC.")
+
+            if errors:
+                for message in errors:
+                    flash(message, "danger")
+                return render_template("pay_sandbox.html", **context), 400
+
             mark_booking_paid(booking["id"])
-            flash("Demo payment recorded. Your ticket is confirmed. 🎟", "success")
-        return redirect(url_for("ticket_confirmation", booking_id=booking_id))
+            flash("Sandbox payment approved. Your ticket is confirmed. 🎟", "success")
+            return redirect(url_for("ticket_confirmation", booking_id=booking_id))
+
+        return render_template("pay_sandbox.html", **context)
 
     @app.get("/payment/done")
     @login_required
@@ -2090,32 +2161,60 @@ def register_admin_routes(app: Flask) -> None:
             base_url = (request.form.get("cfb_base_url") or "").strip() or "https://cfb.com"
             token = (request.form.get("cfb_token") or "").strip()
             clear_token = request.form.get("clear_token") == "on"
+            mode = request.form.get("payment_mode", "sandbox")
 
             errors = []
             if not is_http_url(base_url):
                 errors.append("CFB base URL must be a valid http(s) URL.")
+            if mode not in {"sandbox", "gateway"}:
+                errors.append("Choose a valid payment mode.")
+            has_token_after = bool(token) or (bool(settings.get("cfb_token")) and not clear_token)
+            if mode == "gateway" and not has_token_after:
+                errors.append("A CFB token is required for live payments.")
             if errors:
                 for message in errors:
                     flash(message, "danger")
                 return render_template(
                     "admin/settings.html",
-                    settings={"cfb_base_url": base_url, "has_token": bool(settings.get("cfb_token"))},
+                    settings={
+                        "cfb_base_url": base_url,
+                        "has_token": bool(settings.get("cfb_token")),
+                        "payment_mode": mode,
+                    },
                 ), 400
 
-            updates = {"cfb_base_url": base_url}
+            updates = {"cfb_base_url": base_url, "cfb_sandbox": mode == "sandbox"}
             if clear_token:
                 updates["cfb_token"] = ""
             elif token:
                 updates["cfb_token"] = token
             db_update_settings(**updates)
             flash("Settings saved successfully.", "success")
+            if mode == "gateway":
+                try:
+                    probe = requests.get(base_url, timeout=5, allow_redirects=True)
+                    if probe.status_code >= 400:
+                        flash(
+                            f"{base_url} responded HTTP {probe.status_code}. Live payments will fail until the gateway is reachable.",
+                            "warning",
+                        )
+                except requests.RequestException as exc:
+                    app.logger.warning("CFB gateway probe failed for %s: %s", base_url, exc)
+                    flash(
+                        "The gateway could not be reached. Live payments will fail until the URL is reachable.",
+                        "warning",
+                    )
             return redirect(url_for("admin_settings"))
 
+        has_token = bool(settings.get("cfb_token"))
         return render_template(
             "admin/settings.html",
             settings={
                 "cfb_base_url": settings.get("cfb_base_url", "https://cfb.com"),
-                "has_token": bool(settings.get("cfb_token")),
+                "has_token": has_token,
+                "payment_mode": "sandbox"
+                if settings.get("cfb_sandbox", not has_token)
+                else "gateway",
             },
         )
 

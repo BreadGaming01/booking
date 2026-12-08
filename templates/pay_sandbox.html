@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}CFB Sandbox Payment — {{ booking.booking_id }}{% endblock %}
+{% block content %}
+<div class="pay-container">
+  <div class="pay-intro">
+    <div class="hero-badge">🧪 CFB Sandbox</div>
+    <h1>Complete Your Payment</h1>
+    <p class="muted-small">Test checkout — no real card is charged.</p>
+  </div>
+
+  <div class="pay-card">
+    <div class="pay-header">
+      <div class="pay-label">Amount Due</div>
+      <div class="pay-amount">{{ "%.2f"|format(booking.total_amount) }}</div>
+      <div class="pay-currency">BRAD · {{ booking.quantity }} ticket(s)</div>
+    </div>
+    <div class="pay-body">
+      <div class="pay-row"><span class="label">Movie</span><span class="value">{{ booking.title }}</span></div>
+      <div class="pay-row"><span class="label">Booking ID</span><span class="value text-red">{{ booking.booking_id }}</span></div>
+      <div class="pay-row pay-row-total"><span class="label">Total</span><span class="value text-red">{{ "%.2f"|format(booking.total_amount) }} BRAD</span></div>
+    </div>
+
+    <div class="pay-body">
+      <form method="POST" action="{{ url_for('cfb_checkout', booking_id=booking.booking_id) }}" data-busy autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+          <label class="form-label" for="cardholder">Cardholder Name</label>
+          <input class="form-control" id="cardholder" name="cardholder" type="text" required
+                 value="{{ form.get('cardholder', '') }}" placeholder="Name on card">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="card_number">Card Number</label>
+          <input class="form-control" id="card_number" name="card_number" type="text" inputmode="numeric"
+                 required placeholder="4242 4242 4242 4242" autocomplete="cc-number">
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="expiry">Expiry</label>
+            <input class="form-control" id="expiry" name="expiry" type="text" required
+                   placeholder="MM/YY" autocomplete="cc-exp">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cvc">CVC</label>
+            <input class="form-control" id="cvc" name="cvc" type="text" inputmode="numeric"
+                   required placeholder="123" autocomplete="cc-csc">
+          </div>
+        </div>
+        <div class="notice notice-warning">
+          <span class="notice-icon">🧪</span>
+          <div>
+            <div class="notice-title">Sandbox payment</div>
+            <div class="notice-text">Use test card <strong>4242 4242 4242 4242</strong>, any future expiry, and any 3-digit CVC. No money is charged.</div>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary w-100 btn-lg">Pay {{ "%.2f"|format(booking.total_amount) }} BRAD</button>
+      </form>
+      <a href="{{ url_for('pay_page', booking_id=booking.booking_id) }}" class="btn btn-ghost w-100 pay-cancel">Back to payment options</a>
+    </div>
+  </div>
+  <p class="pay-footnote">Your ticket is confirmed immediately after a successful sandbox payment and can be scanned at the entrance.</p>
+</div>
+{% endblock %}
+{% block footer %}{% endblock %}

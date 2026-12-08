@@ -5,7 +5,7 @@
   <div class="pay-intro">
     <div class="hero-badge">💳 Secure Payment</div>
     <h1>Complete Your Booking</h1>
-    <p class="muted-small">Currency: <strong class="text-red">BRAD</strong>{% if cfb_configured %} · via CFB Payment Gateway{% endif %}</p>
+    <p class="muted-small">Currency: <strong class="text-red">BRAD</strong>{% if cfb_configured %} · via CFB Payment Gateway{% elif sandbox_enabled %} · CFB Sandbox{% endif %}</p>
   </div>
 
   <div class="pay-card">
@@ -44,7 +44,7 @@
         <div class="notice notice-info">
           <span class="notice-icon">🔒</span>
           <div>
-            <div class="notice-title">Redirecting to CFB</div>
+            <div class="notice-title">CFB Secure Payment</div>
             <div class="notice-text">You will be sent to the CFB secure payment page to complete your BRAD payment.</div>
           </div>
         </div>
@@ -52,18 +52,15 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn btn-primary w-100 btn-lg">💳 Pay {{ "%.2f"|format(booking.total_amount) }} BRAD via CFB</button>
         </form>
-      {% elif demo_allowed %}
-        <div class="notice notice-warning">
-          <span class="notice-icon">⚠️</span>
+      {% elif sandbox_enabled %}
+        <div class="notice notice-info">
+          <span class="notice-icon">🧪</span>
           <div>
-            <div class="notice-title text-warning">Demo payments are enabled</div>
-            <div class="notice-text">No payment provider is configured, so this button simulates a successful payment. Add a CFB token in Admin → CFB Settings to take real payments.</div>
+            <div class="notice-title">CFB Sandbox Checkout</div>
+            <div class="notice-text">Opens a payment page and confirms your ticket when it succeeds. No real money is charged in sandbox mode.</div>
           </div>
         </div>
-        <form method="POST" action="{{ url_for('payment_demo', booking_id=booking.booking_id) }}" data-busy>
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-primary w-100 btn-lg">✓ Simulate Payment (Demo)</button>
-        </form>
+        <a href="{{ url_for('cfb_checkout', booking_id=booking.booking_id) }}" class="btn btn-primary w-100 btn-lg">💳 Open CFB Payment Page</a>
       {% else %}
         <div class="notice notice-danger">
           <span class="notice-icon">⚠️</span>

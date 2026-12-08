@@ -10,7 +10,7 @@ Built with Flask and a single JSON data file — no database server to install.
 - Browse, search and filter the movie catalogue, with featured and coming-soon sections
 - Book up to 10 seats per order with server-side availability checks and seat holds
 - Apply percentage or fixed-amount coupons (validated server-side)
-- Pay through the CFB gateway, or a clearly-labelled demo payment when no gateway is configured
+- Pay through the live CFB gateway, or through the built-in CFB Sandbox checkout for testing
 - Ticket page with booking ID and verification code; print or download
 - Paid tickets are confirmed automatically, so the verification code is immediately usable at the gate
 - Stay signed in across browser restarts (30 days, one year with "remember me") until you log out
@@ -97,6 +97,17 @@ Copy `.env.example` to `.env`. Every value is optional; sensible defaults apply.
 | `SEED_DEMO_DATA` | `1` | Seeds the sample catalogue when the database has no movies. |
 | `TRUST_PROXY_HEADERS` | `0` | Trust `X-Forwarded-For` / `X-Forwarded-Proto` behind a reverse proxy (client IP and HTTPS detection). |
 
+## Payments
+
+Admins choose the payment mode in **Admin → CFB Settings**:
+
+| Mode | What happens |
+| --- | --- |
+| **CFB Sandbox** | The app opens its own checkout page (`/pay/<booking>/cfb`). Any valid test card works — use `4242 4242 4242 4242`, a future expiry and any 3-digit CVC. The ticket is confirmed immediately and no money is charged. |
+| **Live CFB Gateway** | The app calls `GET <base>/api/pay/initiate`, redirects the customer to the returned payment page, then verifies with `GET <base>/api/pay/verify` before confirming the ticket. Requires a reachable base URL and a valid token. |
+
+The default is Sandbox when no token is configured. When you save Live mode the app probes the base URL and warns you if it returns an error, so an expired tunnel or Replit URL is obvious immediately. A successful payment confirms the ticket automatically; staff then scan the code in **Admin → Verify Ticket** and mark it used at the entrance.
+
 ## Data storage
 
 `db.json` holds users, movies, bookings, coupons, messages and gateway settings. Writes are atomic (temp file + `os.replace`) and guarded by an inter-process lock, so concurrent requests cannot corrupt the file or oversell seats.
@@ -169,7 +180,7 @@ tests/                 Pytest suite
 
 ### Confirm you are running the current build
 
-Open `/healthz`. A current build returns `"version": "2.2.0"` together with the session and ticket settings. The footer also shows `v2.2.0`. If `/healthz` is missing or the version is older, an old process is still running: stop it and start the app again.
+Open `/healthz`. A current build returns `"version": "2.3.0"` together with the session and ticket settings. The footer also shows `v2.3.0`. If `/healthz` is missing or the version is older, an old process is still running: stop it and start the app again.
 
 ### "400 session expired" on login or admin forms
 
@@ -190,6 +201,10 @@ If it still happens:
    - `submitted token missing` — the page was cached or old; reload it.
 5. Open the app in a normal browser tab rather than an embedded preview iframe, which can block third-party cookies.
 
+### The CFB payment page does not open
+
+Check **Admin → CFB Settings**. If the mode is Live, the saved base URL must be reachable; an expired Replit/tunnel URL returns 404 and the app shows a warning when you save it. Switch to **CFB Sandbox** to run the full pay → confirm → verify flow without an external gateway, or paste a live gateway URL and token.
+
 ### "Your Browser Blocked the Login Cookie"
 
 This page means the POST arrived with no cookie at all, so the server had no session to match the form against. Allow cookies for the site, leave private/incognito mode, open the app in a normal tab, and make sure any tunnel or port forwarder passes `Set-Cookie` and `Cookie` headers. Clear old cookies for the address once, then reload `/login`.
@@ -201,7 +216,7 @@ This page means the POST arrived with no cookie at all, so the server had no ses
 - Email/SMS notifications are not sent; tickets are shown in-app and can be printed.
 - The cinema model sells tickets per movie, not per showtime — this matches the original application.
 - Tickets are auto-confirmed after payment by default. Set `AUTO_CONFIRM_TICKETS=0` if staff must check every payment before a ticket becomes valid.
-- Real payments require a configured CFB gateway; demo mode must be disabled in production.
+- Real payments require a configured CFB gateway; Sandbox mode is test-only and never charges money.
 
 ## License
 

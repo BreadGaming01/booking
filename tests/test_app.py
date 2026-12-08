@@ -139,9 +139,18 @@ def test_booking_payment_and_cancel_flow(app, client):
 
     pay_page = client.get(f"/pay/{booking_id}")
     assert pay_page.status_code == 200
-    assert b"Simulate Payment" in pay_page.data
+    assert b"Open CFB Payment Page" in pay_page.data
 
-    paid = client.post(f"/pay/{booking_id}/demo", data={"csrf_token": get_csrf(client, f"/pay/{booking_id}")})
+    paid = client.post(
+        f"/pay/{booking_id}/cfb",
+        data={
+            "csrf_token": get_csrf(client, f"/pay/{booking_id}/cfb"),
+            "cardholder": "Alice Example",
+            "card_number": "4242 4242 4242 4242",
+            "expiry": "12/30",
+            "cvc": "123",
+        },
+    )
     assert paid.status_code == 302
     assert paid.headers["Location"].endswith(f"/ticket/{booking_id}")
     assert next(b for b in read_db(app)["bookings"] if b["booking_id"] == booking_id)["payment_status"] == "paid"
@@ -603,7 +612,14 @@ def test_paid_ticket_is_auto_confirmed_and_usable(app, client):
     booking_id = response.headers["Location"].rsplit("/", 1)[-1]
 
     pay = client.post(
-        f"/pay/{booking_id}/demo", data={"csrf_token": get_csrf(client, f"/pay/{booking_id}")}
+        f"/pay/{booking_id}/cfb",
+        data={
+            "csrf_token": get_csrf(client, f"/pay/{booking_id}/cfb"),
+            "cardholder": "Alice Example",
+            "card_number": "4242 4242 4242 4242",
+            "expiry": "12/30",
+            "cvc": "123",
+        },
     )
     assert pay.status_code == 302
 
@@ -674,8 +690,58 @@ def test_csrf_without_cookies_explains_the_problem(app):
 def test_healthz_reports_build_and_session_config(client):
     data = client.get("/healthz").get_json()
     assert data["status"] == "ok"
-    assert data["version"] == "2.2.0"
+    assert data["version"] == "2.3.0"
     assert data["auto_confirm_tickets"] is True
     assert data["session_lifetime_days"] == 30
     assert data["remember_lifetime_days"] == 365
     assert data["secret_key_source"] in {"env", "file"}
+
+
+def test_sandbox_checkout_rejects_invalid_card(app, client):
+    signup(client)
+    response = create_booking(client, quantity=1)
+    booking_id = response.headers["Location"].rsplit("/", 1)[-1]
+    bad = client.post(
+        f"/pay/{booking_id}/cfb",
+        data={
+            "csrf_token": get_csrf(client, f"/pay/{booking_id}/cfb"),
+            "cardholder": "Alice Example",
+            "card_number": "1234 5678 9012 3456",
+            "expiry": "12/30",
+            "cvc": "12",
+        },
+    )
+    assert bad.status_code == 400
+    booking = next(b for b in read_db(app)["bookings"] if b["booking_id"] == booking_id)
+    assert booking["payment_status"] == "pending"
+    assert booking["verification_status"] == "pending"
+
+
+def test_admin_settings_gateway_mode_needs_a_token(app, client):
+    login_admin(client)
+    csrf = get_csrf(client, "/admin/settings")
+    response = client.post(
+        "/admin/settings",
+        data={
+            "csrf_token": csrf,
+            "cfb_base_url": "https://cfb.com",
+            "payment_mode": "gateway",
+        },
+    )
+    assert response.status_code == 400
+    assert b"token is required" in response.data.lower()
+
+
+def test_admin_settings_can_switch_to_sandbox(app, client):
+    login_admin(client)
+    csrf = get_csrf(client, "/admin/settings")
+    response = client.post(
+        "/admin/settings",
+        data={
+            "csrf_token": csrf,
+            "cfb_base_url": "https://cfb.com",
+            "payment_mode": "sandbox",
+        },
+    )
+    assert response.status_code == 302
+    assert read_db(app)["settings"]["cfb_sandbox"] is True

@@ -23,6 +23,18 @@
           <p class="form-hint">The base domain of the CFB payment gateway (e.g. https://cfb.com).</p>
         </div>
         <div class="form-group">
+          <label class="form-label" for="payment_mode">Payment Mode</label>
+          <select class="form-control" id="payment_mode" name="payment_mode">
+            <option value="sandbox" {% if settings.get('payment_mode','sandbox') == 'sandbox' %}selected{% endif %}>
+              CFB Sandbox — built-in test checkout, no real money
+            </option>
+            <option value="gateway" {% if settings.get('payment_mode') == 'gateway' %}selected{% endif %}>
+              Live CFB Gateway — redirect to the real payment page
+            </option>
+          </select>
+          <p class="form-hint">Sandbox works immediately and is ideal for testing. Live mode needs a reachable gateway URL and a valid token.</p>
+        </div>
+        <div class="form-group">
           <label class="form-label" for="cfb_token">CFB API Token</label>
           <input class="form-control" id="cfb_token" type="password" name="cfb_token"
             value="" placeholder="{% if settings.get('has_token') %}A token is saved — leave blank to keep it{% else %}Your CFB API key / token{% endif %}"
@@ -47,20 +59,28 @@
   <div class="card mb-3">
     <div class="card-header">📡 Connection Status</div>
     <div class="card-body">
-      {% if settings.get('has_token') %}
+      {% if settings.get('payment_mode') == 'gateway' and settings.get('has_token') %}
       <div class="notice notice-success">
         <span class="notice-icon">✅</span>
         <div>
-          <div class="notice-title text-success">CFB Token Configured</div>
-          <div class="notice-text">Payments are enabled. Users are redirected to CFB to complete payment.</div>
+          <div class="notice-title text-success">Live CFB Gateway Active</div>
+          <div class="notice-text">Customers are redirected to the configured CFB gateway to complete payment.</div>
+        </div>
+      </div>
+      {% elif settings.get('payment_mode') == 'sandbox' %}
+      <div class="notice notice-info">
+        <span class="notice-icon">🧪</span>
+        <div>
+          <div class="notice-title">Sandbox Mode Active</div>
+          <div class="notice-text">Customers use the built-in CFB test checkout. No real money is charged and tickets confirm immediately.</div>
         </div>
       </div>
       {% else %}
       <div class="notice notice-warning">
         <span class="notice-icon">⚠️</span>
         <div>
-          <div class="notice-title text-warning">No CFB Token Set</div>
-          <div class="notice-text">Payments run in demo mode. Users see a clearly-labelled simulated payment step.</div>
+          <div class="notice-title text-warning">Live Payments Not Ready</div>
+          <div class="notice-text">Switch to Sandbox mode, or add a token and a reachable gateway URL.</div>
         </div>
       </div>
       {% endif %}
@@ -70,6 +90,9 @@
   <div class="card">
     <div class="card-header">📖 How CFB Payments Work</div>
     <div class="card-body">
+      <div class="inline-note" style="margin-bottom:0.85rem;">
+        In <strong>Sandbox</strong> mode the app uses its own checkout page and confirms the ticket on success. The live steps below apply only in <strong>Live CFB Gateway</strong> mode.
+      </div>
       <ol class="steps-list">
         <li><strong>Initiate</strong> — your server calls <code>GET /api/pay/initiate</code> with the token, amount in BRAD, a unique session key and the return URL.</li>
         <li><strong>Pay</strong> — CFB redirects the customer to their hosted payment page.</li>

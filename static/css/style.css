@@ -573,6 +573,16 @@ input, select, textarea { font-family: inherit; }
 .auth-footer a:hover { text-decoration: underline; }
 
 /* ── Forms ── */
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 1rem;
+}
+
+@media (max-width: 480px) {
+  .form-grid-2 { grid-template-columns: 1fr; }
+}
+
 .form-group { margin-bottom: 1.1rem; }
 .form-label {
   display: block;
