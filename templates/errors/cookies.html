@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Cookies Required{% endblock %}
+{% block content %}
+<div class="error-page">
+  <div>
+    <div class="error-code">400</div>
+    <h1 class="error-title">Your Browser Blocked the Login Cookie</h1>
+    <p class="error-desc">{{ message or "The form arrived without a session cookie, so the server cannot keep you signed in." }}</p>
+    <div class="inline-note" style="max-width:640px;margin:1.25rem auto;text-align:left;">
+      <p><strong>How to fix it:</strong></p>
+      <ol style="margin:0.5rem 0 0 1.2rem;line-height:1.8;">
+        <li>Allow cookies for this site in your browser settings.</li>
+        <li>If you are in a private or incognito window, enable cookies there too.</li>
+        <li>Open the app in a normal browser tab, not an embedded preview frame.</li>
+        <li>If you use a tunnel or port forwarder, make sure it forwards the <code>Set-Cookie</code> and <code>Cookie</code> headers.</li>
+        <li>Clear old cookies for this address once, then reload the login page.</li>
+      </ol>
+    </div>
+    <div style="display:flex;gap:0.75rem;justify-content:center;flex-wrap:wrap;">
+      <a href="{{ url_for('login') }}" class="btn btn-primary btn-lg">Try Login Again</a>
+      <a href="{{ url_for('home') }}" class="btn btn-ghost btn-lg">Back to Home</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

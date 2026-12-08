@@ -26,7 +26,7 @@ def test_public_pages_render(client):
         response = client.get(path)
         assert response.status_code == 200, path
     assert client.get("/movie/9999").status_code == 404
-    assert client.get("/healthz").get_json() == {"status": "ok"}
+    assert client.get("/healthz").get_json()["status"] == "ok"
 
 
 def test_security_headers(client):
@@ -38,6 +38,7 @@ def test_security_headers(client):
 
 
 def test_csrf_required_for_posts(client):
+    client.get("/login")  # establish a session cookie, then submit without the token
     response = client.post(
         "/login",
         data={"identifier": "admin", "password": "Admin@1234"},
@@ -523,6 +524,7 @@ def test_app_instances_share_the_persisted_secret_key(tmp_path, monkeypatch):
 
 
 def test_csrf_failure_redirects_back_to_login(client):
+    client.get("/login")
     response = client.post(
         "/login",
         data={"csrf_token": "stale", "identifier": "admin", "password": "Admin@1234"},
@@ -532,6 +534,7 @@ def test_csrf_failure_redirects_back_to_login(client):
 
 
 def test_csrf_failure_on_api_returns_json(client):
+    client.get("/login")
     response = client.post("/api/validate-coupon", json={"code": "X", "quantity": 1})
     assert response.status_code == 400
     assert response.get_json()["error"] == "csrf_failed"
@@ -657,3 +660,22 @@ def test_auto_confirm_migrates_existing_paid_tickets(app):
         assert booking["verification_status"] == "verified"
         assert booking["verified_by"] == "auto"
         assert auto_confirm_paid_bookings() == 0
+
+
+def test_csrf_without_cookies_explains_the_problem(app):
+    anonymous = app.test_client()
+    response = anonymous.post(
+        "/login", data={"identifier": "admin", "password": "Admin@1234"}
+    )
+    assert response.status_code == 400
+    assert b"Blocked the Login Cookie" in response.data
+
+
+def test_healthz_reports_build_and_session_config(client):
+    data = client.get("/healthz").get_json()
+    assert data["status"] == "ok"
+    assert data["version"] == "2.2.0"
+    assert data["auto_confirm_tickets"] is True
+    assert data["session_lifetime_days"] == 30
+    assert data["remember_lifetime_days"] == 365
+    assert data["secret_key_source"] in {"env", "file"}

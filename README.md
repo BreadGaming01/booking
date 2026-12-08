@@ -167,6 +167,10 @@ tests/                 Pytest suite
 
 ## Troubleshooting
 
+### Confirm you are running the current build
+
+Open `/healthz`. A current build returns `"version": "2.2.0"` together with the session and ticket settings. The footer also shows `v2.2.0`. If `/healthz` is missing or the version is older, an old process is still running: stop it and start the app again.
+
 ### "400 session expired" on login or admin forms
 
 That message means the browser sent a form whose CSRF token does not match the session cookie that rendered it. The app now handles the usual causes automatically:
@@ -185,6 +189,10 @@ If it still happens:
    - `session token missing` — the browser is not sending cookies (blocked cookies, embedded third-party iframe, or a proxy stripping `Set-Cookie`).
    - `submitted token missing` — the page was cached or old; reload it.
 5. Open the app in a normal browser tab rather than an embedded preview iframe, which can block third-party cookies.
+
+### "Your Browser Blocked the Login Cookie"
+
+This page means the POST arrived with no cookie at all, so the server had no session to match the form against. Allow cookies for the site, leave private/incognito mode, open the app in a normal tab, and make sure any tunnel or port forwarder passes `Set-Cookie` and `Cookie` headers. Clear old cookies for the address once, then reload `/login`.
 
 ## Known limitations
 

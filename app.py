@@ -41,6 +41,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+APP_VERSION = "2.2.0"
 SECRET_KEY_FILE = os.path.join(BASE_DIR, ".secret_key")
 
 
@@ -1111,7 +1112,19 @@ def register_routes(app: Flask) -> None:
     @app.get("/healthz")
     def healthz():
         db_all("users")
-        return jsonify({"status": "ok"})
+        return jsonify(
+            {
+                "status": "ok",
+                "version": APP_VERSION,
+                "auto_confirm_tickets": app.config["AUTO_CONFIRM_TICKETS"],
+                "session_lifetime_days": app.config["SESSION_LIFETIME_DAYS"],
+                "remember_lifetime_days": app.config["REMEMBER_LIFETIME_DAYS"],
+                "secret_key_source": "env" if os.environ.get("SECRET_KEY") else "file",
+                "session_cookie_received": bool(
+                    request.cookies.get(app.config.get("SESSION_COOKIE_NAME", "session"))
+                ),
+            }
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -2118,6 +2131,15 @@ def register_error_handlers(app: Flask) -> None:
             or request.path.startswith("/api/")
             or request.accept_mimetypes.best == "application/json"
         )
+        if not request.cookies:
+            message = (
+                "Your browser did not send any cookie, so the session cannot be kept. "
+                "Allow cookies for this site, open the app in a normal tab, and try again."
+            )
+            if wants_json:
+                return jsonify(error="cookies_blocked", message=message), 400
+            return render_template("errors/cookies.html", message=message), 400
+
         if wants_json:
             return jsonify(error="csrf_failed", message=str(error)), 400
 
