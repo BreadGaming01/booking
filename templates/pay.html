@@ -3,7 +3,7 @@
 {% block content %}
 <div class="checkout-grid">
   <section class="checkout-main">
-    <div class="hero-badge">💳 Secure Payment</div>
+    <div class="hero-badge">Secure Payment</div>
     <h1 class="checkout-title">Complete your booking</h1>
     <p class="muted-small">Currency: <strong class="text-red">BRAD</strong>{% if cfb_configured %} · CFB Payment Gateway{% elif sandbox_enabled %} · CFB Sandbox{% endif %}</p>
 
@@ -11,7 +11,11 @@
       <div class="summary-row"><span>Movie</span><strong>{{ booking.title }}</strong></div>
       <div class="summary-row"><span>Booking ID</span><strong class="text-red">{{ booking.booking_id }}</strong></div>
       <div class="summary-row"><span>Tickets</span><strong>{{ booking.quantity }} × {{ "%.2f"|format(booking.ticket_price) }} BRAD</strong></div>
-      <div class="summary-row"><span>Subtotal</span><strong>{{ "%.2f"|format(booking.subtotal) }} BRAD</strong></div>
+      {% if booking.get('accessories') %}
+      <div class="summary-row"><span>Food &amp; accessories ({{ booking.accessories|sum(attribute='quantity') }})</span><strong>{{ "%.2f"|format(booking.get('accessory_subtotal', 0)) }} BRAD</strong></div>
+      <div class="pay-accessory-list">{% for line in booking.accessories %}<span>{{ line.name }} × {{ line.quantity }}</span>{% endfor %}</div>
+      {% endif %}
+      <div class="summary-row"><span>Subtotal</span><strong>{{ "%.2f"|format(booking.subtotal + booking.get('accessory_subtotal', 0)) }} BRAD</strong></div>
       {% if booking.get('discount_amount', 0) > 0 %}
       <div class="summary-row"><span>Coupon ({{ booking.coupon_code }})</span><strong class="text-success">− {{ "%.2f"|format(booking.discount_amount) }} BRAD</strong></div>
       {% endif %}
@@ -19,13 +23,12 @@
     </div>
 
     <div class="notice notice-info">
-      <span class="notice-icon">🔒</span>
       <div>
         <div class="notice-title">Verified before your ticket is issued</div>
         <div class="notice-text">CFB confirms the payment on the server. Your ticket and bill are created only after that confirmation succeeds.</div>
       </div>
     </div>
-    <a href="{{ url_for('my_tickets') }}" class="btn btn-ghost btn-sm">← Back to My Tickets</a>
+    <div class="header-actions"><a href="{{ url_for('cart_page') }}" class="btn btn-ghost btn-sm">Edit food &amp; accessories</a><a href="{{ url_for('my_tickets') }}" class="btn btn-ghost btn-sm">← Back to My Tickets</a></div>
   </section>
 
   <aside class="checkout-aside">
@@ -40,21 +43,19 @@
       {% if cfb_configured %}
         <form method="POST" action="{{ url_for('payment_start', booking_id=booking.booking_id) }}" data-busy>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-primary w-100 btn-lg">💳 Pay {{ "%.2f"|format(booking.total_amount) }} BRAD via CFB</button>
+          <button type="submit" class="btn btn-primary w-100 btn-lg">Pay {{ "%.2f"|format(booking.total_amount) }} BRAD via CFB</button>
         </form>
         <p class="qr-hint">The next screen shows a QR code for the exact CFB payment link, plus a copy button.</p>
       {% elif sandbox_enabled %}
         <div class="notice notice-info" style="margin-bottom:0.85rem;">
-          <span class="notice-icon">🧪</span>
           <div>
             <div class="notice-title">CFB Sandbox</div>
             <div class="notice-text">Test checkout. No real money is charged.</div>
           </div>
         </div>
-        <a href="{{ url_for('cfb_checkout', booking_id=booking.booking_id) }}" class="btn btn-primary w-100 btn-lg">💳 Open CFB Payment Page</a>
+        <a href="{{ url_for('cfb_checkout', booking_id=booking.booking_id) }}" class="btn btn-primary w-100 btn-lg">Open CFB Payment Page</a>
       {% else %}
         <div class="notice notice-danger">
-          <span class="notice-icon">⚠️</span>
           <div>
             <div class="notice-title">Payments unavailable</div>
             <div class="notice-text">Contact the cinema with booking ID <strong>{{ booking.booking_id }}</strong>.</div>
@@ -63,8 +64,8 @@
       {% endif %}
 
       <div class="checkout-trust">
-        <span>🔒 Server-side verification</span>
-        <span>🧾 Bill issued after payment</span>
+        <span>Server-side verification</span>
+        <span>Bill issued after payment</span>
       </div>
     </div>
   </aside>

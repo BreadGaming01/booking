@@ -1,0 +1,61 @@
+{% set chosen = selected_accessories if selected_accessories is defined else {} %}
+<section class="accessory-picker" aria-labelledby="accessoryHeading">
+  <div class="accessory-picker-head">
+    <div>
+      <h2 id="accessoryHeading">Choose your food &amp; accessories</h2>
+      <p>Optional extras, served at the food counter. You can change quantities before payment.</p>
+    </div>
+    <span class="badge badge-blue" id="accessoryCount">0 items</span>
+  </div>
+
+  {% if accessories %}
+    {% for category in categories %}
+      {% set items = accessories|selectattr('category_id', 'equalto', category.id)|list %}
+      {% if items %}
+      <div class="accessory-category">
+        <h3>{{ category.name }}</h3>
+        <div class="accessory-grid">
+          {% for a in items %}
+          <article class="accessory-card{% if a.stock_quantity|int <= 0 %} is-out{% endif %}" data-accessory-card>
+            <div class="accessory-image">
+              {% if a.image_url %}
+                <img src="{{ a.image_url }}" alt="{{ a.name }}" loading="lazy">
+              {% else %}
+                <span class="accessory-initial" aria-hidden="true">{{ a.name[0]|upper }}</span>
+              {% endif %}
+            </div>
+            <div class="accessory-info">
+              <h4>{{ a.name }}</h4>
+              {% if a.description %}<p>{{ a.description }}</p>{% endif %}
+              <div class="accessory-meta">
+                <strong>{{ "%.2f"|format(a.price) }} BRAD</strong>
+                {% if a.stock_quantity|int > 0 %}
+                  <span class="stock-ok">{{ a.stock_quantity }} in stock</span>
+                {% else %}
+                  <span class="stock-out">Sold out</span>
+                {% endif %}
+              </div>
+            </div>
+            <div class="accessory-qty">
+              <label class="sr-only" for="acc-{{ a.id }}">Quantity for {{ a.name }}</label>
+              <button type="button" class="qty-step" data-step="-1" data-target="acc-{{ a.id }}" aria-label="Decrease {{ a.name }}">−</button>
+              <input id="acc-{{ a.id }}" class="form-control accessory-input" type="number"
+                     name="accessory_{{ a.id }}" value="{{ chosen.get(a.id, 0) }}"
+                     min="0" max="{{ a.stock_quantity }}" step="1" inputmode="numeric"
+                     data-price="{{ a.price }}" data-name="{{ a.name }}"
+                     {% if a.stock_quantity|int <= 0 %}disabled{% endif %}>
+              <button type="button" class="qty-step" data-step="1" data-target="acc-{{ a.id }}" aria-label="Increase {{ a.name }}">+</button>
+            </div>
+          </article>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    {% endfor %}
+  {% else %}
+    <div class="empty-state compact">
+      <h3>No accessories available right now</h3>
+      <p>You can still complete your ticket booking.</p>
+    </div>
+  {% endif %}
+</section>

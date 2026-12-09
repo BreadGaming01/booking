@@ -220,7 +220,7 @@
       if (!holder || holder.querySelector(".img-fallback")) return;
       var placeholder = document.createElement("div");
       placeholder.className = "img-fallback";
-      placeholder.textContent = "🎬";
+      placeholder.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2"/><path d="M7 4.5v15M17 4.5v15M2.5 9h4.5M2.5 15h4.5M17 9h4.5M17 15h4.5"/></svg>';
       placeholder.setAttribute("aria-hidden", "true");
       holder.appendChild(placeholder);
     }

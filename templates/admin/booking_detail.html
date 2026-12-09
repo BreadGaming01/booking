@@ -1,0 +1,34 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Booking {{ booking.booking_id }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div><h1 class="page-title">Booking {{ booking.booking_id }}</h1><p class="page-subtitle">{{ booking.title }} · @{{ booking.username }} · {{ booking.booking_time[:16] }}</p></div>
+  <div class="header-actions"><a class="btn btn-ghost" href="{{ url_for('admin_bookings') }}">← Bookings</a><a class="btn btn-primary" href="{{ url_for('admin_scan', token=tickets[0].ticket_token) if tickets else url_for('admin_scan') }}">Scan ticket</a></div>
+</div>
+<div class="two-col">
+  <div class="card"><div class="card-header">Order summary</div><div class="card-body">
+    <div class="summary-row"><span>Customer</span><span>{{ booking.customer_name }}</span></div>
+    <div class="summary-row"><span>Username</span><span>@{{ booking.username }}</span></div>
+    <div class="summary-row"><span>Contact</span><span>{{ booking.contact_number }}</span></div>
+    <div class="summary-row"><span>Payment</span><span>{{ booking.payment_method }} · {{ booking.payment_status|upper }}</span></div>
+    <div class="summary-row"><span>Transaction</span><span>{{ booking.payment_txn or '—' }}</span></div>
+    <div class="summary-row"><span>Tickets</span><span>{{ "%.2f"|format(booking.subtotal) }} BRAD</span></div>
+    <div class="summary-row"><span>Food &amp; accessories</span><span>{{ "%.2f"|format(booking.get('accessory_subtotal',0)) }} BRAD</span></div>
+    <div class="summary-row total"><span>Total paid</span><span>{{ "%.2f"|format(booking.total_amount) }} BRAD</span></div>
+    {% if bill %}<a class="btn btn-ghost w-100" href="{{ url_for('bill_view', bill_number=bill.bill_number) }}">View bill {{ bill.bill_number }}</a>{% endif %}
+  </div></div>
+  <div class="card"><div class="card-header">Accessory collection</div><div class="card-body">
+    {% if summary and summary.purchased %}
+    <p><span class="badge {{ 'badge-green' if summary.status == 'collected' else 'badge-yellow' if summary.status == 'partially_collected' else 'badge-red' }}">{{ summary.status|replace('_',' ')|title }}</span> · {{ summary.collected }}/{{ summary.purchased }} collected</p>
+    <div class="stack-list">{% for line in accessories %}<div class="stack-row"><span>{{ line.name }} × {{ line.quantity }}</span><span>{{ line.get('collected_quantity',0) }}/{{ line.quantity }}</span></div>{% endfor %}</div>
+    {% else %}<p class="muted">No food or accessories on this booking.</p>{% endif %}
+  </div></div>
+</div>
+<div class="card" style="margin-top:1rem;"><div class="card-header">Tickets ({{ tickets|length }})</div><div class="card-body">
+  {% if tickets %}
+  <div class="table-wrapper"><table class="data-table"><thead><tr><th>Ticket ID</th><th>Seat</th><th>Screen</th><th>Status</th><th>Used by</th><th>PDF</th></tr></thead><tbody>
+    {% for t in tickets %}<tr><td><code>{{ t.ticket_id }}</code></td><td>{{ t.seat_number }}</td><td>{{ t.screen }}</td><td><span class="badge {{ 'badge-blue' if t.status == 'used' else 'badge-green' if t.status == 'valid' else 'badge-red' }}">{{ t.status|upper }}</span></td><td>{{ t.used_by or '—' }}</td><td><a class="btn btn-ghost btn-xs" href="{{ url_for('ticket_pdf_file', booking_id=booking.booking_id, ticket_id=t.ticket_id) }}">Download PDF</a></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="muted">Tickets appear after payment is confirmed.</p>{% endif %}
+</div></div>
+{% endblock %}

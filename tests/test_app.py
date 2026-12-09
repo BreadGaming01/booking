@@ -1,6 +1,8 @@
 import io
+import json
 import os
 import re
+from html import unescape
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
@@ -694,7 +696,7 @@ def test_csrf_without_cookies_explains_the_problem(app):
 def test_healthz_reports_build_and_session_config(client):
     data = client.get("/healthz").get_json()
     assert data["status"] == "ok"
-    assert data["version"] == "2.6.0"
+    assert data["version"] == "2.7.0"
     assert data["auto_confirm_tickets"] is True
     assert data["session_lifetime_days"] == 30
     assert data["remember_lifetime_days"] == 365
@@ -818,3 +820,14 @@ def test_login_rejects_cross_origin_post_with_a_lost_session(app):
         headers={"Origin": "https://evil.example"},
     )
     assert response.status_code == 400
+
+
+def test_admin_dashboard_revenue_chart_always_has_seven_days(client):
+    login_admin(client)
+    body = client.get("/admin/").get_data(as_text=True)
+    match = re.search(r'id="dailyChart" data-values=\'([^\']+)\'', body)
+    assert match
+    series = json.loads(unescape(match.group(1)))
+    assert len(series) == 7
+    assert [point["day"] for point in series] == sorted(point["day"] for point in series)
+    assert all(point["rev"] >= 0 for point in series)

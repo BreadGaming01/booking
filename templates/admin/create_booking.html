@@ -1,0 +1,85 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Create Cash Booking{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div><h1 class="page-title">Create booking for a customer</h1><p class="page-subtitle">Select the registered user, seats and food. Tickets are issued to the customer, not to you.</p></div>
+  <a class="btn btn-ghost" href="{{ url_for('admin_bookings') }}">← Bookings</a>
+</div>
+
+<form method="POST" class="admin-booking-form" id="cashBookingForm">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="two-col">
+    <div class="card"><div class="card-header">Customer &amp; show</div><div class="card-body">
+      <div class="form-group"><label class="form-label" for="user_id">Registered username</label>
+        <select class="form-control" id="user_id" name="user_id" required>
+          <option value="">Choose a user…</option>
+          {% for u in users %}<option value="{{ u.id }}" data-name="{{ u.full_name }}" data-phone="{{ u.phone }}" {% if form.get('user_id')|int == u.id %}selected{% endif %}>@{{ u.username }} — {{ u.full_name }}{% if u.is_admin %} (admin){% endif %}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label" for="customer_name">Name on ticket</label><input class="form-control" id="customer_name" name="customer_name" value="{{ form.get('customer_name','') }}" required maxlength="80"></div>
+        <div class="form-group"><label class="form-label" for="contact_number">Contact number</label><input class="form-control" id="contact_number" name="contact_number" value="{{ form.get('contact_number','') }}" required></div>
+      </div>
+      <div class="form-group"><label class="form-label" for="movie_id">Movie</label>
+        <select class="form-control" id="movie_id" name="movie_id" required>
+          <option value="">Choose a movie…</option>
+          {% for m in movies %}<option value="{{ m.id }}" data-price="{{ m.ticket_price }}" {% if form.get('movie_id')|int == m.id %}selected{% endif %}>{{ m.title }} — {{ "%.2f"|format(m.ticket_price) }} BRAD ({{ m.available_seats }} seats)</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label" for="quantity">Tickets</label><input class="form-control" id="quantity" name="quantity" type="number" min="1" value="{{ form.get('quantity',1) }}" required></div>
+        <div class="form-group"><label class="form-label" for="coupon_code">Coupon (optional)</label><input class="form-control" id="coupon_code" name="coupon_code" value="{{ form.get('coupon_code','') }}" placeholder="WELCOME20"></div>
+      </div>
+    </div></div>
+
+    <aside class="card"><div class="card-header">Cash payment</div><div class="card-body">
+      <div class="summary-row"><span>Tickets</span><span id="adminTicketTotal">0.00 BRAD</span></div>
+      <div class="summary-row"><span>Food &amp; accessories</span><span id="adminAccessoryTotal">0.00 BRAD</span></div>
+      <div class="summary-row total"><span>Cash due</span><span id="adminGrandTotal">0.00 BRAD</span></div>
+      <label class="checkbox-row" style="margin-top:1rem;"><input type="checkbox" name="cash_collected" value="1" {% if form.get('cash_collected') %}checked{% endif %} required> I confirm the cash was collected.</label>
+      <p class="form-hint">Payment method will be recorded as CASH. The booking and every ticket will appear in the selected user's account and inbox.</p>
+      <button class="btn btn-primary btn-lg w-100" type="submit" data-busy-label="Issuing tickets…">Issue tickets &amp; record cash</button>
+    </div></aside>
+  </div>
+
+  {% include "partials/accessories_picker.html" %}
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+  const movieSelect = document.getElementById('movie_id');
+  const qtyInput = document.getElementById('quantity');
+  const accInputs = [...document.querySelectorAll('.accessory-input')];
+  function money(n) { return n.toFixed(2) + ' BRAD'; }
+  function updateTotals() {
+    const price = parseFloat(movieSelect.selectedOptions[0]?.dataset.price || 0);
+    const qty = parseInt(qtyInput.value) || 0;
+    const tickets = price * qty;
+    const extras = accInputs.reduce((s, el) => s + (parseFloat(el.dataset.price) || 0) * Math.max(0, parseInt(el.value) || 0), 0);
+    document.getElementById('adminTicketTotal').textContent = money(tickets);
+    document.getElementById('adminAccessoryTotal').textContent = money(extras);
+    document.getElementById('adminGrandTotal').textContent = money(tickets + extras);
+    const count = accInputs.reduce((s, el) => s + Math.max(0, parseInt(el.value) || 0), 0);
+    const badge = document.getElementById('accessoryCount');
+    if (badge) badge.textContent = count + ' item' + (count === 1 ? '' : 's');
+  }
+  document.getElementById('user_id')?.addEventListener('change', e => {
+    const opt = e.target.selectedOptions[0];
+    if (!opt) return;
+    if (!document.getElementById('customer_name').value) document.getElementById('customer_name').value = opt.dataset.name || '';
+    if (!document.getElementById('contact_number').value) document.getElementById('contact_number').value = opt.dataset.phone || '';
+  });
+  movieSelect?.addEventListener('change', updateTotals);
+  qtyInput?.addEventListener('input', updateTotals);
+  accInputs.forEach(el => el.addEventListener('input', updateTotals));
+  document.querySelectorAll('.qty-step').forEach(btn => btn.addEventListener('click', () => {
+    const input = document.getElementById(btn.dataset.target);
+    if (!input || input.disabled) return;
+    const max = parseInt(input.max) || 999;
+    input.value = Math.min(max, Math.max(0, (parseInt(input.value) || 0) + parseInt(btn.dataset.step)));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }));
+  updateTotals();
+</script>
+{% endblock %}

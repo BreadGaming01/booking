@@ -4,14 +4,14 @@
 
 <div class="page-header">
   <div>
-    <h1 class="page-title">✅ Ticket Verification</h1>
+    <h1 class="page-title">Ticket Verification</h1>
     <p class="page-subtitle">Enter a Booking ID or Verification Code to look up a ticket</p>
   </div>
 </div>
 
 <div class="verify-container" style="max-width:700px;margin:0;">
   <div class="card mb-3">
-    <div class="card-header">🔍 Search Ticket</div>
+    <div class="card-header">Search Ticket</div>
     <div class="card-body">
       <form method="POST" action="{{ url_for('admin_verify_ticket') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -30,14 +30,14 @@
         {% if booking %}
         <div class="verify-result">
           <div class="verify-result-header">
-            🎟 Booking Found
+            Booking Found
             {% if booking.payment_status == 'paid' %}
-              <span class="badge badge-green">💳 Paid</span>
+              <span class="badge badge-green">Paid</span>
             {% else %}
-              <span class="badge badge-yellow">💳 Payment pending</span>
+              <span class="badge badge-yellow">Payment pending</span>
             {% endif %}
             {% if booking.verification_status == 'pending' %}
-              <span class="badge badge-yellow">⏳ Pending</span>
+              <span class="badge badge-yellow">Pending</span>
             {% elif booking.verification_status == 'verified' %}
               <span class="badge badge-green">✓ Confirmed</span>
             {% elif booking.verification_status == 'used' %}
@@ -129,7 +129,7 @@
   <!-- Quick Stats -->
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;">
     <div class="stat-card" style="text-align:center;">
-      <div style="font-size:1.5rem;font-weight:800;color:var(--warning);">⏳</div>
+      <div style="font-size:1.25rem;font-weight:800;color:var(--warning);">Pending</div>
       <div style="font-size:0.8rem;color:var(--gray);">Pending tickets await verification at the counter</div>
     </div>
     <div class="stat-card" style="text-align:center;">

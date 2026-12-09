@@ -11,23 +11,23 @@
       <div class="profile-username">@{{ u.username }}</div>
       <div class="profile-stats">
         <div style="text-align:center;">
-          <div class="pstat-value">🎟</div>
+          <div class="pstat-value">{{ ticket_count }}</div>
           <div class="pstat-label">Tickets</div>
         </div>
         <div style="text-align:center;">
-          <div class="pstat-value">✓</div>
+          <div class="pstat-value pstat-active">Active</div>
           <div class="pstat-label">Member</div>
         </div>
       </div>
       <hr class="divider">
       <div style="font-size:0.8rem;color:var(--gray);text-align:left;">
-        <div style="margin-bottom:0.4rem;">📧 {{ u.email }}</div>
-        {% if u.phone %}<div style="margin-bottom:0.4rem;">📞 {{ u.phone }}</div>{% endif %}
-        <div>🗓 Joined {{ u.created_at[:10] }}</div>
+        <div class="profile-meta-row"><svg class="profile-meta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>{{ u.email }}</div>
+        {% if u.phone %}<div class="profile-meta-row"><svg class="profile-meta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6.5 3h3l1.5 4-2 1.5a16 16 0 0 0 6.5 6.5l1.5-2 4 1.5v3a2 2 0 0 1-2.2 2A18 18 0 0 1 4.5 5.2 2 2 0 0 1 6.5 3Z"/></svg>{{ u.phone }}</div>{% endif %}
+        <div class="profile-meta-row"><svg class="profile-meta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>Joined {{ u.created_at[:10] }}</div>
       </div>
     </div>
     <div style="margin-top:1rem;">
-      <a href="{{ url_for('my_tickets') }}" class="btn btn-ghost w-100" style="justify-content:center;">🎟 My Tickets</a>
+      <a href="{{ url_for('my_tickets') }}" class="btn btn-ghost w-100" style="justify-content:center;">My Tickets</a>
     </div>
   </div>
 
@@ -92,7 +92,7 @@
     </div>
 
     <div class="card" style="margin-top:1.25rem;border-color:rgba(239,68,68,0.3);">
-      <div class="card-header" style="color:var(--danger);">⚠ Danger Zone</div>
+      <div class="card-header" style="color:var(--danger);">Danger Zone</div>
       <div class="card-body">
         <p style="font-size:0.875rem;color:var(--gray);margin-bottom:1rem;">Once you log out, you will need your credentials to log back in.</p>
         <form method="POST" action="{{ url_for('logout') }}">

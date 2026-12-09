@@ -5,17 +5,18 @@
   <aside class="sidebar">
     <div class="sidebar-section">
       <div class="sidebar-label">Main</div>
-      <a href="{{ url_for('dashboard') }}"><span class="icon">🏠</span> Dashboard</a>
-      <a href="{{ url_for('home') }}"><span class="icon">🎬</span> Browse Movies</a>
-      <a href="{{ url_for('my_tickets') }}" class="active"><span class="icon">🎟</span> My Tickets</a>
+      <a href="{{ url_for('dashboard') }}">Dashboard</a>
+      <a href="{{ url_for('home') }}">Browse Movies</a>
+      <a href="{{ url_for('my_tickets') }}" class="active">My Tickets</a>
+      <a href="{{ url_for('cart_page') }}">Cart</a>
     </div>
     <div class="sidebar-section">
       <div class="sidebar-label">Account</div>
-      <a href="{{ url_for('profile') }}"><span class="icon">👤</span> Profile</a>
-      <a href="{{ url_for('contact') }}"><span class="icon">📬</span> Support</a>
+      <a href="{{ url_for('profile') }}">Profile</a>
+      <a href="{{ url_for('contact') }}">Support</a>
       <form method="POST" action="{{ url_for('logout') }}" class="sidebar-logout">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="sidebar-link"><span class="icon">🚪</span> Logout</button>
+          <button type="submit" class="sidebar-link">Logout</button>
         </form>
     </div>
   </aside>
@@ -23,7 +24,7 @@
   <main class="main-content">
     <div class="page-header">
       <div>
-        <h1 class="page-title">🎟 My Tickets</h1>
+        <h1 class="page-title">My Tickets</h1>
         <p class="page-subtitle">All your cinema bookings in one place</p>
       </div>
       <a href="{{ url_for('home') }}" class="btn btn-primary">+ Book Movie</a>
@@ -52,6 +53,7 @@
                 <div>
                   <div style="font-weight:600;font-size:0.875rem;">{{ b.title }}</div>
                   <div style="font-size:0.75rem;color:var(--gray);">{{ b.genre }} · {{ b.duration }}</div>
+                  {% if b.accessory_summary and b.accessory_summary.purchased %}<div style="font-size:0.72rem;color:var(--gray);">Food: {{ b.accessory_summary.collected }} of {{ b.accessory_summary.purchased }} collected</div>{% endif %}
                 </div>
               </div>
             </td>
@@ -74,7 +76,7 @@
               {% endif %}
             </td>
             <td>
-              {% if b.verification_status == 'pending' %}<span class="badge badge-yellow">⏳ Pending</span>
+              {% if b.verification_status == 'pending' %}<span class="badge badge-yellow">Pending</span>
               {% elif b.verification_status == 'verified' %}<span class="badge badge-green">✓ Confirmed</span>
               {% elif b.verification_status == 'used' %}<span class="badge badge-blue">✔ Used</span>
               {% elif b.verification_status == 'cancelled' %}<span class="badge badge-red">✕ Cancelled</span>
@@ -84,6 +86,7 @@
             <td>
               <div class="table-actions">
                 <a href="{{ url_for('ticket_confirmation', booking_id=b.booking_id) }}" class="btn btn-ghost btn-sm">View</a>
+                {% if b.tickets %}<a href="{{ url_for('ticket_pdf_file', booking_id=b.booking_id, ticket_id=b.tickets[0].ticket_id) }}" class="btn btn-ghost btn-sm">PDF</a>{% endif %}
                 {% if b.verification_status in ['pending', 'verified'] %}
                 <form method="POST" action="{{ url_for('cancel_ticket', booking_id=b.booking_id) }}"
                   data-confirm="Cancel this booking?">
@@ -100,7 +103,6 @@
     </div>
     {% else %}
     <div class="empty-state">
-      <div class="empty-icon">🎟</div>
       <h3>No tickets found</h3>
       <p>{% if search %}No bookings match "{{ search }}".{% else %}You haven't booked any tickets yet.{% endif %}</p>
       <a href="{{ url_for('home') }}" class="btn btn-primary">Browse Movies</a>

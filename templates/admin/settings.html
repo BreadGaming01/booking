@@ -4,14 +4,14 @@
 
 <div class="page-header">
   <div>
-    <h1 class="page-title">⚙️ Business &amp; Payment Settings</h1>
+    <h1 class="page-title">️ Business &amp; Payment Settings</h1>
     <p class="page-subtitle">Business details, tax, receipts and CFB gateway credentials</p>
   </div>
 </div>
 
 <div class="settings-col">
   <div class="card mb-3">
-    <div class="card-header">🏢 Business, Billing &amp; CFB API</div>
+    <div class="card-header">Business, Billing &amp; CFB API</div>
     <div class="card-body">
       <form method="POST" action="{{ url_for('admin_settings') }}" data-busy>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -122,11 +122,10 @@
   </div>
 
   <div class="card mb-3">
-    <div class="card-header">📡 Connection Status</div>
+    <div class="card-header">Connection Status</div>
     <div class="card-body">
       {% if settings.get('payment_mode') == 'gateway' and settings.get('has_token') %}
       <div class="notice notice-success">
-        <span class="notice-icon">✅</span>
         <div>
           <div class="notice-title text-success">Live CFB Gateway Active</div>
           <div class="notice-text">Customers are redirected to the configured CFB gateway to complete payment.</div>
@@ -134,7 +133,6 @@
       </div>
       {% elif settings.get('payment_mode') == 'sandbox' %}
       <div class="notice notice-info">
-        <span class="notice-icon">🧪</span>
         <div>
           <div class="notice-title">Sandbox Mode Active</div>
           <div class="notice-text">Customers use the built-in CFB test checkout. No real money is charged and tickets confirm immediately.</div>
@@ -142,7 +140,6 @@
       </div>
       {% else %}
       <div class="notice notice-warning">
-        <span class="notice-icon">⚠️</span>
         <div>
           <div class="notice-title text-warning">Live Payments Not Ready</div>
           <div class="notice-text">Switch to Sandbox mode, or add a token and a reachable gateway URL.</div>
@@ -151,13 +148,13 @@
       {% endif %}
       <form method="POST" action="{{ url_for('admin_settings_test') }}" style="margin-top:0.85rem;">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-ghost btn-sm">🔌 Test Gateway Connection</button>
+        <button type="submit" class="btn btn-ghost btn-sm">Test Gateway Connection</button>
       </form>
     </div>
   </div>
 
   <div class="card">
-    <div class="card-header">📖 How CFB Payments Work</div>
+    <div class="card-header">How CFB Payments Work</div>
     <div class="card-body">
       <div class="inline-note" style="margin-bottom:0.85rem;">
         In <strong>Sandbox</strong> mode the app uses its own checkout page and confirms the ticket on success. The live steps below apply only in <strong>Live CFB Gateway</strong> mode.

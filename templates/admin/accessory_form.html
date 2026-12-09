@@ -1,0 +1,33 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}{{ 'Edit' if mode == 'edit' else 'Add' }} Accessory{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div><h1 class="page-title">{{ 'Edit accessory' if mode == 'edit' else 'Add accessory' }}</h1><p class="page-subtitle">Prices are snapshotted on each order, so later edits never change past invoices.</p></div>
+  <a class="btn btn-ghost" href="{{ url_for('admin_accessories') }}">← Back</a>
+</div>
+<div class="card" style="max-width:760px;">
+  <div class="card-body">
+    <form method="POST" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label" for="name">Product name</label><input class="form-control" id="name" name="name" value="{{ product.get('name','') }}" required maxlength="100"></div>
+        <div class="form-group"><label class="form-label" for="category_id">Category</label><select class="form-control" id="category_id" name="category_id" required>{% for c in categories %}<option value="{{ c.id }}" {% if product.get('category_id') == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="form-group"><label class="form-label" for="description">Description</label><textarea class="form-control" id="description" name="description" rows="3" maxlength="2000">{{ product.get('description','') }}</textarea></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label" for="price">Selling price (BRAD)</label><input class="form-control" id="price" name="price" type="number" min="0" step="0.01" value="{{ product.get('price','') }}" required></div>
+        <div class="form-group"><label class="form-label" for="stock_quantity">Stock quantity</label><input class="form-control" id="stock_quantity" name="stock_quantity" type="number" min="0" step="1" value="{{ product.get('stock_quantity',0) }}" required></div>
+        <div class="form-group"><label class="form-label" for="display_order">Display order</label><input class="form-control" id="display_order" name="display_order" type="number" min="0" step="1" value="{{ product.get('display_order',0) }}"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label" for="status">Product status</label><select class="form-control" id="status" name="status"><option value="available" {% if product.get('status') != 'unavailable' %}selected{% endif %}>Available</option><option value="unavailable" {% if product.get('status') == 'unavailable' %}selected{% endif %}>Unavailable</option></select></div>
+        <div class="form-group"><label class="form-label">Availability</label><label class="checkbox-row"><input type="checkbox" name="is_active" value="1" {% if product.get('is_active', True) %}checked{% endif %}> Active and visible to customers</label></div>
+      </div>
+      <div class="form-group"><label class="form-label" for="image_url">Image URL</label><input class="form-control" id="image_url" name="image_url" value="{{ product.get('image_url','') }}" placeholder="https://... or /static/..."></div>
+      <div class="form-group"><label class="form-label" for="image_file">Or upload an image</label><input class="form-control" id="image_file" name="image_file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><p class="form-hint">PNG, JPG, WEBP or GIF, up to 5 MB.</p></div>
+      {% if product.get('image_url') %}<img src="{{ product.get('image_url') }}" alt="Current product image" class="form-image-preview">{% endif %}
+      <div class="header-actions"><button class="btn btn-primary" type="submit">{{ 'Save changes' if mode == 'edit' else 'Add accessory' }}</button><a class="btn btn-ghost" href="{{ url_for('admin_accessories') }}">Cancel</a></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

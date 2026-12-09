@@ -49,7 +49,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.7.0"
 SECRET_KEY_FILE = os.path.join(BASE_DIR, ".secret_key")
 
 
@@ -178,13 +178,25 @@ def empty_db() -> dict:
             "currency": "BRAD",
         },
         "bills": [],
+        "accessory_categories": [],
+        "accessories": [],
+        "tickets": [],
+        "carts": [],
+        "accessory_collections": [],
+        "redemptions": [],
+        "audit_logs": [],
+        "payments": [],
     }
 
 
 def _normalise_db(data: dict) -> dict:
     if not isinstance(data, dict):
         raise StorageError("Database root must be an object.")
-    for key in ("users", "movies", "bookings", "coupons", "messages", "bills"):
+    for key in (
+        "users", "movies", "bookings", "coupons", "messages", "bills",
+        "accessory_categories", "accessories", "tickets", "carts",
+        "accessory_collections", "redemptions", "audit_logs", "payments",
+    ):
         if not isinstance(data.get(key), list):
             data[key] = []
     if not isinstance(data.get("settings"), dict):
@@ -372,16 +384,18 @@ def db_update_settings(**updates) -> None:
         data.setdefault("settings", {}).update(updates)
 
 
-def mark_booking_paid(booking_id: int) -> None:
+def mark_booking_paid(booking_id: int, *, method: str | None = None, txn: str | None = None,
+                     ref: str | None = None, actor=None) -> dict | None:
     booking = db_find_one("bookings", id=booking_id)
-    updates = {"payment_status": "paid"}
-    if (
-        current_app.config["AUTO_CONFIRM_TICKETS"]
-        and booking
-        and booking.get("verification_status") == "pending"
-    ):
-        updates.update(verification_status="verified", verified_at=_now(), verified_by="auto")
-    db_update("bookings", booking_id, **updates)
+    if not booking:
+        return None
+    return finalize_paid_booking(
+        booking_id,
+        method=method or booking.get("payment_method") or "Online",
+        txn=txn or booking.get("payment_txn", ""),
+        ref=ref or booking.get("payment_ref", ""),
+        actor=actor,
+    )
 
 
 def auto_confirm_paid_bookings() -> int:
@@ -401,6 +415,8 @@ def auto_confirm_paid_bookings() -> int:
                 verified_at=booking.get("verified_at") or _now(),
                 verified_by=booking.get("verified_by") or "auto",
             )
+            ensure_tickets_for_booking(booking["id"])
+            ensure_bill_for_booking(booking["id"])
             confirmed += 1
     return confirmed
 
@@ -658,6 +674,263 @@ def generate_verification_code() -> str:
     return "".join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(10))
 
 
+def generate_ticket_id(booking_code: str, number: int) -> str:
+    return f"{booking_code}-T{number:02d}"
+
+
+def _money(value) -> float:
+    return round(float(value or 0), 2)
+
+
+def audit_log(action: str, *, actor=None, target_type: str = "", target_id="", details=None) -> None:
+    db_insert(
+        "audit_logs",
+        {
+            "action": action,
+            "actor_id": (actor or {}).get("id"),
+            "actor_username": (actor or {}).get("username", "system"),
+            "target_type": target_type,
+            "target_id": str(target_id),
+            "details": details or {},
+            "created_at": _now(),
+        },
+    )
+
+
+def active_accessories() -> list[dict]:
+    rows = [
+        a for a in db_all("accessories")
+        if a.get("is_active", True) and a.get("status", "available") == "available"
+    ]
+    return sorted(rows, key=lambda a: (int(a.get("display_order", 0) or 0), a.get("name", "").lower()))
+
+
+def accessory_categories(active_only: bool = False) -> list[dict]:
+    rows = db_all("accessory_categories")
+    if active_only:
+        rows = [c for c in rows if c.get("is_active", True)]
+    return sorted(rows, key=lambda c: (int(c.get("display_order", 0) or 0), c.get("name", "").lower()))
+
+
+def booking_accessories(booking: dict) -> list[dict]:
+    return [dict(line) for line in booking.get("accessories", []) if line.get("quantity", 0)]
+
+
+def accessory_subtotal(booking: dict) -> float:
+    return _money(sum(float(line.get("line_total", 0) or 0) for line in booking_accessories(booking)))
+
+
+def accessory_collection_summary(booking: dict) -> dict:
+    lines = booking_accessories(booking)
+    purchased = sum(int(line.get("quantity", 0) or 0) for line in lines)
+    collected = sum(int(line.get("collected_quantity", 0) or 0) for line in lines)
+    if collected <= 0:
+        status = "not_collected"
+    elif collected >= purchased:
+        status = "collected"
+    else:
+        status = "partially_collected"
+    return {
+        "purchased": purchased,
+        "collected": collected,
+        "remaining": max(0, purchased - collected),
+        "status": status,
+        "lines": lines,
+    }
+
+
+def parse_accessory_selection(data: dict, form) -> tuple[list[dict], list[str]]:
+    """Validate posted accessory quantities against live products and stock."""
+    products = {a["id"]: a for a in data.get("accessories", [])}
+    lines = []
+    errors = []
+    for key, raw in form.items():
+        if not key.startswith("accessory_"):
+            continue
+        try:
+            product_id = int(key.split("_", 1)[1])
+            quantity = int(raw or 0)
+        except (TypeError, ValueError):
+            continue
+        if quantity <= 0:
+            continue
+        product = products.get(product_id)
+        if not product or not product.get("is_active", True) or product.get("status", "available") != "available":
+            errors.append("One of the selected accessories is no longer available.")
+            continue
+        stock = int(product.get("stock_quantity", 0) or 0)
+        if quantity > stock:
+            errors.append(f"Only {stock} × {product.get('name', 'item')} remain in stock.")
+            continue
+        unit_price = _money(product.get("price", 0))
+        lines.append(
+            {
+                "accessory_id": product_id,
+                "name": product.get("name", ""),
+                "unit_price": unit_price,
+                "quantity": quantity,
+                "line_total": _money(unit_price * quantity),
+                "collected_quantity": 0,
+            }
+        )
+    return lines, errors
+
+
+def selected_accessory_map(form) -> dict[int, int]:
+    selected = {}
+    for key, raw in (form or {}).items():
+        if key.startswith("accessory_"):
+            try:
+                selected[int(key.split("_", 1)[1])] = int(raw or 0)
+            except (TypeError, ValueError):
+                continue
+    return selected
+
+
+def cart_for_user(user_id: int, status: str | None = None) -> dict | None:
+    rows = [c for c in db_find("carts", user_id=user_id) if not status or c.get("status") == status]
+    return max(rows, key=lambda c: c.get("updated_at", "")) if rows else None
+
+
+def open_cart_booking(user_id: int) -> dict | None:
+    cart = cart_for_user(user_id, "active")
+    if not cart:
+        return None
+    booking = db_find_one("bookings", id=cart.get("booking_id"), user_id=user_id)
+    if not booking or booking.get("payment_status") == "paid" or booking.get("verification_status") not in {"pending", "verified"}:
+        return None
+    return booking
+
+
+def restore_booking_accessories(data: dict, booking: dict) -> None:
+    if booking.get("accessory_stock_restored"):
+        return
+    products = {a["id"]: a for a in data.get("accessories", [])}
+    for line in booking.get("accessories", []):
+        product = products.get(line.get("accessory_id"))
+        if product:
+            product["stock_quantity"] = int(product.get("stock_quantity", 0) or 0) + int(line.get("quantity", 0) or 0)
+    booking["accessory_stock_restored"] = True
+
+
+def ensure_tickets_for_booking(booking_id: int) -> list[dict]:
+    """Create one ticket record per seat, exactly once, for a paid booking."""
+    with get_store().transaction() as data:
+        booking = next((b for b in data["bookings"] if b.get("id") == booking_id), None)
+        if not booking or booking.get("payment_status") != "paid":
+            return []
+        if booking.get("verification_status") in {"cancelled", "rejected"}:
+            return []
+        movie = next((m for m in data["movies"] if m.get("id") == booking.get("movie_id")), {})
+        existing = [t for t in data["tickets"] if t.get("booking_id") == booking_id]
+        quantity = int(booking.get("quantity", 0) or 0)
+        if len(existing) >= quantity:
+            return sorted(existing, key=lambda t: t.get("ticket_number", 0))
+        price = _money(float(booking.get("subtotal", 0) or 0) / quantity) if quantity else 0.0
+        start = len(existing) + 1
+        for number in range(start, quantity + 1):
+            ticket = {
+                "ticket_id": generate_ticket_id(booking["booking_id"], number),
+                "ticket_token": secrets.token_urlsafe(24),
+                "ticket_number": number,
+                "booking_id": booking["id"],
+                "booking_code": booking.get("booking_id"),
+                "user_id": booking.get("user_id"),
+                "movie_id": booking.get("movie_id"),
+                "movie_title": movie.get("title", ""),
+                "screen": movie.get("screen", "Screen 1"),
+                "seat_number": f"GA-{number:02d}",
+                "price": price,
+                "status": "used" if booking.get("verification_status") == "used" else "valid",
+                "created_at": _now(),
+            }
+            if ticket["status"] == "used":
+                ticket["used_at"] = booking.get("verified_at") or booking.get("used_at") or _now()
+            ticket["id"] = _next_id(data["tickets"])
+            data["tickets"].append(ticket)
+            existing.append(ticket)
+        return sorted(existing, key=lambda t: t.get("ticket_number", 0))
+
+
+def backfill_ticket_records() -> int:
+    """Issue ticket records for paid bookings created before ticket scanning existed."""
+    issued = 0
+    for booking in db_all("bookings"):
+        if booking.get("payment_status") != "paid":
+            continue
+        if booking.get("verification_status") not in {"verified", "used"}:
+            continue
+        before = len(db_all("tickets"))
+        ensure_tickets_for_booking(booking["id"])
+        issued += max(0, len(db_all("tickets")) - before)
+    return issued
+
+
+def set_booking_tickets_status(booking_id: int, status: str, actor=None) -> int:
+    changed = 0
+    with get_store().transaction() as data:
+        for ticket in data["tickets"]:
+            if ticket.get("booking_id") != booking_id:
+                continue
+            if status == "used" and ticket.get("status") == "used":
+                continue
+            ticket["status"] = status
+            if status == "used":
+                ticket["used_at"] = ticket.get("used_at") or _now()
+                ticket["used_by"] = (actor or {}).get("username", "admin")
+                ticket["used_by_id"] = (actor or {}).get("id")
+            elif status in {"cancelled", "rejected"}:
+                ticket[f"{status}_at"] = _now()
+            changed += 1
+    return changed
+
+
+def finalize_paid_booking(booking_id: int, *, method: str = "Online", txn: str = "", ref: str = "",
+                          actor=None) -> dict | None:
+    """Mark a booking paid, record the payment, and create tickets/bill once."""
+    now = _now()
+    with get_store().transaction() as data:
+        booking = next((b for b in data["bookings"] if b.get("id") == booking_id), None)
+        if not booking:
+            return None
+        booking["payment_status"] = "paid"
+        booking["payment_method"] = method or booking.get("payment_method") or "Online"
+        if txn:
+            booking["payment_txn"] = txn
+        if ref:
+            booking["payment_ref"] = ref
+        booking["payment_paid_at"] = booking.get("payment_paid_at") or now
+        if current_app.config["AUTO_CONFIRM_TICKETS"] and booking.get("verification_status") == "pending":
+            booking["verification_status"] = "verified"
+            booking["verified_at"] = now
+            booking["verified_by"] = (actor or {}).get("username", "auto")
+        if not any(p.get("booking_id") == booking_id for p in data["payments"]):
+            payment = {
+                "booking_id": booking_id,
+                "booking_code": booking.get("booking_id"),
+                "user_id": booking.get("user_id"),
+                "amount": _money(booking.get("total_amount", 0)),
+                "currency": data["settings"].get("currency", "BRAD"),
+                "method": booking.get("payment_method"),
+                "txn": booking.get("payment_txn", ""),
+                "ref": booking.get("payment_ref", ""),
+                "status": "paid",
+                "paid_at": now,
+                "recorded_by": (actor or {}).get("username", "system"),
+                "created_at": now,
+            }
+            payment["id"] = _next_id(data["payments"])
+            data["payments"].append(payment)
+        for cart in data["carts"]:
+            if cart.get("booking_id") == booking_id and cart.get("status") == "active":
+                cart["status"] = "checked_out"
+                cart["updated_at"] = now
+        booking_snapshot = dict(booking)
+    ensure_tickets_for_booking(booking_id)
+    ensure_bill_for_booking(booking_id)
+    return booking_snapshot
+
+
 def validate_coupon(code: str):
     """Return ``(coupon, error)`` for an active, unused coupon code."""
     coupon = db_find_one("coupons", code=(code or "").upper(), is_active=True)
@@ -700,6 +973,11 @@ def release_expired_holds(data: dict, hold_minutes: int) -> int:
                 movie["available_seats"] = int(movie.get("available_seats", 0)) + int(
                     booking.get("quantity", 0)
                 )
+            restore_booking_accessories(data, booking)
+            for cart in data.get("carts", []):
+                if cart.get("booking_id") == booking.get("id") and cart.get("status") == "active":
+                    cart["status"] = "expired"
+                    cart["updated_at"] = _now()
             released += 1
     return released
 
@@ -732,23 +1010,23 @@ def _sniff_image(stream, extension: str) -> bool:
     return False
 
 
-def save_poster_upload(file_storage) -> str | None:
-    """Validate and store an uploaded poster, returning its public URL."""
+def save_poster_upload(file_storage, *, label: str = "Poster", prefix: str = "poster") -> str | None:
+    """Validate and store an uploaded image, returning its public URL."""
     if not file_storage or not file_storage.filename:
         return None
     extension = file_storage.filename.rsplit(".", 1)[-1].lower()
     if extension not in ALLOWED_IMAGE_EXTS:
-        raise ValueError("Poster must be a PNG, JPG, WEBP or GIF image.")
+        raise ValueError(f"{label} must be a PNG, JPG, WEBP or GIF image.")
     if not _sniff_image(file_storage.stream, extension):
         raise ValueError("That file does not look like a valid image.")
     file_storage.stream.seek(0, os.SEEK_END)
     size = file_storage.stream.tell()
     file_storage.stream.seek(0)
     if size > MAX_UPLOAD_BYTES:
-        raise ValueError("Poster must be 5 MB or smaller.")
+        raise ValueError(f"{label} must be 5 MB or smaller.")
     upload_folder = current_app.config["UPLOAD_FOLDER"]
     os.makedirs(upload_folder, exist_ok=True)
-    filename = f"poster_{uuid.uuid4().hex}.{extension}"
+    filename = f"{prefix}_{uuid.uuid4().hex}.{extension}"
     file_storage.save(os.path.join(upload_folder, filename))
     return url_for("uploaded_poster", filename=filename)
 
@@ -815,6 +1093,26 @@ SAMPLE_MOVIES = [
 ]
 
 
+SAMPLE_ACCESSORY_CATEGORIES = [
+    {"name": "Food", "description": "Hot food and meals", "display_order": 1},
+    {"name": "Snacks", "description": "Popcorn, nachos and chocolate", "display_order": 2},
+    {"name": "Drinks", "description": "Cold drinks and water", "display_order": 3},
+]
+
+SAMPLE_ACCESSORIES = [
+    ("Samosa", "Food", 4.00, "Crispy pastry with a savoury filling."),
+    ("Popcorn", "Snacks", 12.00, "Freshly popped cinema popcorn."),
+    ("Cold drink", "Drinks", 5.00, "Chilled soft drink."),
+    ("Water bottle", "Drinks", 2.00, "Still bottled water."),
+    ("Burger", "Food", 15.00, "Beef burger with cheese and salad."),
+    ("Pizza", "Food", 18.00, "Personal-size pizza."),
+    ("Sandwich", "Food", 10.00, "Toasted chicken sandwich."),
+    ("French fries", "Snacks", 8.00, "Golden salted fries."),
+    ("Nachos", "Snacks", 9.00, "Tortilla chips with salsa."),
+    ("Chocolate", "Snacks", 6.00, "Chocolate bar."),
+]
+
+
 def _build_user(full_name: str, username: str, email: str, password: str,
                 *, is_admin: bool = False, phone: str = "") -> dict:
     return {
@@ -845,6 +1143,50 @@ def ensure_database(store: JsonStore, *, admin_username: str, admin_password: st
                     "id": 1, "code": "WELCOME20", "discount_type": "percent",
                     "discount_value": 20, "max_uses": 100, "used_count": 0,
                     "is_active": True, "created_at": _now(),
+                })
+            if not data["accessory_categories"]:
+                for category in SAMPLE_ACCESSORY_CATEGORIES:
+                    record = dict(category)
+                    record.update({"id": _next_id(data["accessory_categories"]), "is_active": True, "created_at": _now()})
+                    data["accessory_categories"].append(record)
+            if not data["accessories"]:
+                category_ids = {c["name"]: c["id"] for c in data["accessory_categories"]}
+                for index, (name, category, price, description) in enumerate(SAMPLE_ACCESSORIES, start=1):
+                    data["accessories"].append({
+                        "id": _next_id(data["accessories"]),
+                        "name": name,
+                        "description": description,
+                        "category_id": category_ids.get(category),
+                        "price": price,
+                        "stock_quantity": 100,
+                        "is_active": True,
+                        "status": "available",
+                        "display_order": index,
+                        "image_url": "",
+                        "created_at": _now(),
+                        "updated_at": _now(),
+                    })
+        if seed_demo and not data["accessory_categories"]:
+            for category in SAMPLE_ACCESSORY_CATEGORIES:
+                record = dict(category)
+                record.update({"id": _next_id(data["accessory_categories"]), "is_active": True, "created_at": _now()})
+                data["accessory_categories"].append(record)
+        if seed_demo and not data["accessories"]:
+            category_ids = {c["name"]: c["id"] for c in data["accessory_categories"]}
+            for index, (name, category, price, description) in enumerate(SAMPLE_ACCESSORIES, start=1):
+                data["accessories"].append({
+                    "id": _next_id(data["accessories"]),
+                    "name": name,
+                    "description": description,
+                    "category_id": category_ids.get(category),
+                    "price": price,
+                    "stock_quantity": 100,
+                    "is_active": True,
+                    "status": "available",
+                    "display_order": index,
+                    "image_url": "",
+                    "created_at": _now(),
+                    "updated_at": _now(),
                 })
         if not any(u.get("username") == admin_username for u in data["users"]):
             admin = _build_user(
@@ -924,6 +1266,10 @@ def create_app(test_config: dict | None = None) -> Flask:
                 confirmed = auto_confirm_paid_bookings()
             if confirmed:
                 app.logger.info("Auto-confirmed %s previously paid ticket(s).", confirmed)
+            with app.app_context():
+                issued = backfill_ticket_records()
+            if issued:
+                app.logger.info("Issued %s ticket record(s) for existing paid bookings.", issued)
 
     try:
         startup_settings = store.read().get("settings", {})
@@ -996,6 +1342,17 @@ def create_app(test_config: dict | None = None) -> Flask:
         app_version=APP_VERSION,
     )
 
+    @app.context_processor
+    def inject_cart_state():
+        user = current_user()
+        if not user:
+            return {"cart_booking": None, "cart_item_count": 0}
+        booking = open_cart_booking(user["id"])
+        if not booking:
+            return {"cart_booking": None, "cart_item_count": 0}
+        count = sum(int(line.get("quantity", 0) or 0) for line in booking.get("accessories", []))
+        return {"cart_booking": booking, "cart_item_count": count}
+
     @app.template_filter("brad")
     def brad(value):
         try:
@@ -1065,7 +1422,7 @@ def register_routes(app: Flask) -> None:
                 _build_user(full_name, username, email, password, phone=phone),
             )
             start_session(db_find_one("users", id=user_id), permanent=True)
-            flash(f"Welcome to Chaddinox, {full_name}! 🎬", "success")
+            flash(f"Welcome to Chaddinox, {full_name}!", "success")
             return redirect(url_for("dashboard"))
 
         return render_template("signup.html", form=form)
@@ -1243,6 +1600,102 @@ class BookingRejected(Exception):
     """A booking request failed a business rule; the transaction is rolled back."""
 
 
+def create_booking_record(data: dict, *, user: dict, movie_id: int, quantity: int,
+                          customer_name: str, contact_number: str, coupon_code: str = "",
+                          accessory_form=None, payment_method: str = "Online",
+                          actor: dict | None = None, cash_collected: bool = False) -> dict:
+    """Create a booking and reserve seats/accessory stock inside a transaction."""
+    release_expired_holds(data, current_app.config["PENDING_HOLD_MINUTES"])
+    live_movie = next((m for m in data["movies"] if m.get("id") == movie_id), None)
+    if not live_movie or live_movie.get("status") != "published":
+        raise BookingRejected("This movie is no longer available.")
+    seats = int(live_movie.get("available_seats", 0) or 0)
+    if quantity > seats:
+        raise BookingRejected(f"Only {seats} seat(s) remain for this movie.")
+
+    ticket_subtotal = round(float(live_movie.get("ticket_price", 0) or 0) * quantity, 2)
+    discount = 0.0
+    applied_coupon = None
+    if coupon_code:
+        applied_coupon = next(
+            (c for c in data["coupons"] if c.get("code") == coupon_code and c.get("is_active")),
+            None,
+        )
+        if not applied_coupon:
+            raise BookingRejected("Invalid or inactive coupon code.")
+        max_uses = int(applied_coupon.get("max_uses", 0) or 0)
+        if max_uses > 0 and int(applied_coupon.get("used_count", 0) or 0) >= max_uses:
+            raise BookingRejected("This coupon has reached its usage limit.")
+        _, discount = apply_coupon_discount(applied_coupon, ticket_subtotal)
+
+    accessory_lines, accessory_errors = parse_accessory_selection(data, accessory_form or {})
+    if accessory_errors:
+        raise BookingRejected(" ".join(accessory_errors))
+    extras_total = round(sum(line["line_total"] for line in accessory_lines), 2)
+    total = max(0.0, round(ticket_subtotal - discount + extras_total, 2))
+
+    now = _now()
+    booking_code = generate_booking_id()
+    while any(b.get("booking_id") == booking_code for b in data["bookings"]):
+        booking_code = generate_booking_id()
+    is_cash = payment_method.upper() == "CASH"
+    record = {
+        "booking_id": booking_code,
+        "verification_code": generate_verification_code(),
+        "user_id": user["id"],
+        "movie_id": movie_id,
+        "customer_name": customer_name,
+        "contact_number": contact_number,
+        "quantity": quantity,
+        "subtotal": ticket_subtotal,
+        "ticket_subtotal": ticket_subtotal,
+        "accessory_subtotal": extras_total,
+        "accessories": accessory_lines,
+        "discount_amount": discount,
+        "coupon_code": coupon_code if applied_coupon else "",
+        "total_amount": total,
+        "booking_time": now,
+        "created_at": now,
+        "verification_status": "pending",
+        "payment_status": "paid" if (total <= 0 or is_cash) else "pending",
+        "payment_session_key": str(uuid.uuid4()),
+        "payment_method": "CASH" if is_cash else "Online",
+    }
+    if is_cash:
+        record.update(
+            verification_status="verified" if app.config["AUTO_CONFIRM_TICKETS"] else "pending",
+            verified_at=now if app.config["AUTO_CONFIRM_TICKETS"] else None,
+            verified_by=(actor or {}).get("username", "admin") if app.config["AUTO_CONFIRM_TICKETS"] else None,
+            payment_txn=f"CASH-{booking_code}",
+            payment_paid_at=now,
+            cash_collected=bool(cash_collected),
+            created_by_admin_id=(actor or {}).get("id"),
+            created_by_admin_username=(actor or {}).get("username", ""),
+        )
+    elif record["payment_status"] == "paid" and app.config["AUTO_CONFIRM_TICKETS"]:
+        record.update(verification_status="verified", verified_at=now, verified_by="auto")
+
+    record["id"] = _next_id(data["bookings"])
+    live_movie["available_seats"] = seats - quantity
+    for line in accessory_lines:
+        product = next((a for a in data["accessories"] if a.get("id") == line["accessory_id"]), None)
+        if product:
+            product["stock_quantity"] = int(product.get("stock_quantity", 0) or 0) - int(line["quantity"])
+    if applied_coupon:
+        applied_coupon["used_count"] = int(applied_coupon.get("used_count", 0) or 0) + 1
+    data["bookings"].append(record)
+    cart = {
+        "user_id": user["id"],
+        "booking_id": record["id"],
+        "status": "active",
+        "created_at": now,
+        "updated_at": now,
+    }
+    cart["id"] = _next_id(data["carts"])
+    data["carts"].append(cart)
+    return dict(record)
+
+
 def _cfb_base(settings: dict) -> str:
     base = (settings.get("cfb_base_url") or "https://cfb.com").strip().rstrip("/")
     if not is_http_url(base):
@@ -1351,13 +1804,33 @@ def ensure_bill_for_booking(booking_id: int) -> dict | None:
         settings["invoice_counter"] = counter
 
         total = round(float(booking.get("total_amount") or 0), 2)
-        subtotal = round(float(booking.get("subtotal") or total), 2)
+        ticket_subtotal = round(float(booking.get("subtotal") or total), 2)
+        extras = booking_accessories(booking)
+        extras_total = round(sum(float(line.get("line_total", 0) or 0) for line in extras), 2)
+        subtotal = round(ticket_subtotal + extras_total, 2)
         discount = round(float(booking.get("discount_amount") or 0), 2)
         rate = max(0.0, float(settings.get("tax_rate") or 0))
         tax_amount = round(total * rate / (100 + rate), 2) if rate else 0.0
         taxable = round(total - tax_amount, 2)
         quantity = int(booking.get("quantity") or 1)
-        unit_price = round(subtotal / quantity, 2) if quantity else subtotal
+        unit_price = round(ticket_subtotal / quantity, 2) if quantity else ticket_subtotal
+        items = [
+            {
+                "description": f"{movie.get('title', 'Cinema tickets')} — admission",
+                "quantity": quantity,
+                "unit_price": unit_price,
+                "line_total": ticket_subtotal,
+            }
+        ]
+        for line in extras:
+            items.append(
+                {
+                    "description": line.get("name", "Accessory"),
+                    "quantity": int(line.get("quantity", 0) or 0),
+                    "unit_price": float(line.get("unit_price", 0) or 0),
+                    "line_total": float(line.get("line_total", 0) or 0),
+                }
+            )
 
         bill = {
             "bill_number": bill_number,
@@ -1368,15 +1841,10 @@ def ensure_bill_for_booking(booking_id: int) -> dict | None:
             "customer_name": booking.get("customer_name"),
             "customer_contact": booking.get("contact_number"),
             "movie_title": movie.get("title", "Cinema tickets"),
-            "items": [
-                {
-                    "description": f"{movie.get('title', 'Cinema tickets')} — admission",
-                    "quantity": quantity,
-                    "unit_price": unit_price,
-                    "line_total": subtotal,
-                }
-            ],
+            "items": items,
             "subtotal": subtotal,
+            "ticket_subtotal": ticket_subtotal,
+            "accessory_subtotal": extras_total,
             "discount_amount": discount,
             "coupon_code": booking.get("coupon_code", ""),
             "tax_rate": rate,
@@ -1514,6 +1982,170 @@ def bill_pdf_bytes(bill: dict, paper: str = "a4", verify_url: str = "") -> bytes
     return bytes(pdf.output())
 
 
+def _movie_poster_bytes(movie: dict) -> io.BytesIO | None:
+    url = (movie or {}).get("poster_url") or ""
+    if not url:
+        return None
+    try:
+        if url.startswith("/static/"):
+            path = os.path.join(current_app.root_path, url.lstrip("/"))
+            with open(path, "rb") as handle:
+                return io.BytesIO(handle.read())
+        if url.startswith("http"):
+            response = requests.get(url, timeout=3)
+            if response.ok and response.content[:3] in (b"\xff\xd8\xff", b"\x89PN"):
+                return io.BytesIO(response.content)
+    except (OSError, requests.RequestException):
+        return None
+    return None
+
+
+def ticket_pdf_bytes(ticket: dict, booking: dict, movie: dict, business: dict,
+                     scan_url: str) -> bytes:
+    """Build one printable ticket PDF; shared accessories appear on every ticket."""
+    pdf = FPDF(unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=12)
+    pdf.add_page()
+    pdf.set_margins(12, 12, 12)
+    width = 186.0
+    currency = booking.get("currency") or "BRAD"
+
+    def safe(value) -> str:
+        return str(value if value is not None else "").encode("latin-1", "replace").decode("latin-1")
+
+    def label_value(label: str, value: str, x: float, y: float, w: float = 43.0) -> None:
+        pdf.set_xy(x, y)
+        pdf.set_font("Helvetica", "", 7)
+        pdf.set_text_color(90, 90, 90)
+        pdf.cell(w, 4, safe(label.upper()), border=0)
+        pdf.set_xy(x, y + 4)
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.set_text_color(0, 0, 0)
+        pdf.cell(w, 6, safe(value or "-"), border=0)
+
+    pdf.set_fill_color(10, 10, 10)
+    pdf.rect(0, 0, 210, 30, "F")
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_xy(12, 7)
+    pdf.set_font("Helvetica", "B", 18)
+    pdf.cell(120, 8, safe(business.get("name", "Chaddinox Cinema")), border=0)
+    pdf.set_xy(12, 17)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.cell(120, 5, safe("CINEMA TICKET · ADMIT ONE"), border=0)
+    pdf.set_xy(135, 8)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(63, 6, safe(ticket.get("ticket_id", "")), border=0, align="R")
+    pdf.set_xy(135, 15)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.cell(63, 5, safe(f"Seat {ticket.get('seat_number', '')}"), border=0, align="R")
+
+    pdf.set_text_color(0, 0, 0)
+    y = 38
+    poster = _movie_poster_bytes(movie)
+    if poster:
+        try:
+            pdf.image(poster, x=12, y=y, w=38, h=54)
+        except Exception:
+            poster = None
+    text_x = 56 if poster else 12
+    pdf.set_xy(text_x, y)
+    pdf.set_font("Helvetica", "B", 22)
+    pdf.multi_cell(210 - text_x - 12, 10, safe(movie.get("title", "Cinema tickets")))
+    pdf.set_xy(text_x, pdf.get_y() + 1)
+    pdf.set_font("Helvetica", "", 9)
+    meta = " · ".join(x for x in (movie.get("genre"), movie.get("duration"), movie.get("rating") and f"{movie.get('rating')}/10") if x)
+    pdf.multi_cell(210 - text_x - 12, 5, safe(meta))
+    pdf.set_xy(text_x, pdf.get_y() + 2)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.multi_cell(210 - text_x - 12, 5, safe(f"Booking {booking.get('booking_id', '')}"))
+
+    y = 102
+    pdf.set_draw_color(210, 210, 210)
+    pdf.line(12, y - 4, 198, y - 4)
+    label_value("Customer", booking.get("customer_name", ""), 12, y)
+    label_value("Username", (db_find_one("users", id=booking.get("user_id")) or {}).get("username", ""), 59, y)
+    label_value("Show date", str(booking.get("booking_time", ""))[:10], 106, y)
+    label_value("Show time", str(booking.get("booking_time", ""))[11:16], 153, y)
+    y += 16
+    label_value("Screen", ticket.get("screen", "Screen 1"), 12, y)
+    label_value("Seat", ticket.get("seat_number", ""), 59, y)
+    label_value("Ticket price", f"{float(ticket.get('price', 0)):.2f} {currency}", 106, y)
+    label_value("Payment", booking.get("payment_method", ""), 153, y)
+    y += 16
+    label_value("Payment status", str(booking.get("payment_status", "")).upper(), 12, y)
+    label_value("Ticket status", str(ticket.get("status", "valid")).upper(), 59, y)
+    label_value("Booking total", f"{float(booking.get('total_amount', 0)):.2f} {currency}", 106, y)
+
+    y += 18
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_xy(12, y)
+    pdf.cell(width, 6, "FOOD & ACCESSORIES", border=0)
+    y += 7
+    lines = booking_accessories(booking)
+    if lines:
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_fill_color(240, 240, 240)
+        pdf.set_xy(12, y)
+        pdf.cell(82, 6, "Item", border=1, fill=True)
+        pdf.cell(20, 6, "Qty", border=1, fill=True, align="C")
+        pdf.cell(32, 6, "Amount", border=1, fill=True, align="R")
+        pdf.cell(52, 6, "Collection", border=1, fill=True, align="C")
+        y += 6
+        for line in lines:
+            collected = int(line.get("collected_quantity", 0) or 0)
+            quantity = int(line.get("quantity", 0) or 0)
+            pdf.set_font("Helvetica", "", 8)
+            pdf.set_xy(12, y)
+            pdf.cell(82, 6, safe(line.get("name", "")), border=1)
+            pdf.cell(20, 6, str(quantity), border=1, align="C")
+            pdf.cell(32, 6, safe(f"{float(line.get('line_total', 0)):.2f}"), border=1, align="R")
+            pdf.cell(52, 6, safe(f"{collected}/{quantity} collected"), border=1, align="C")
+            y += 6
+    else:
+        pdf.set_font("Helvetica", "I", 8)
+        pdf.set_xy(12, y)
+        pdf.cell(width, 6, "No food or accessories on this booking.", border=1)
+        y += 6
+
+    y += 4
+    pdf.set_font("Helvetica", "", 8)
+    pdf.set_xy(12, y)
+    pdf.multi_cell(120, 4.5, safe(
+        "Accessories are shared across all tickets in this booking. Show this ticket at the "
+        "food counter and staff will mark each item as collected. Ticket entry and food "
+        "collection are tracked separately."
+    ))
+    qr_size = 34.0
+    qr = qrcode.make(scan_url).get_image().convert("RGB")
+    qr_buffer = io.BytesIO()
+    qr.save(qr_buffer, format="PNG")
+    qr_buffer.seek(0)
+    pdf.image(qr_buffer, x=158, y=y - 2, w=qr_size, h=qr_size)
+    pdf.set_xy(150, y + qr_size)
+    pdf.set_font("Helvetica", "", 6.5)
+    pdf.multi_cell(46, 3, safe("Scan to validate this ticket"), align="C")
+
+    y = max(y + qr_size + 14, 232)
+    pdf.set_draw_color(210, 210, 210)
+    pdf.line(12, y - 4, 198, y - 4)
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.set_xy(12, y)
+    pdf.cell(70, 5, safe(f"Ticket total: {float(ticket.get('price', 0)):.2f} {currency}"))
+    pdf.cell(70, 5, safe(f"Accessories: {float(booking.get('accessory_subtotal', 0)):.2f} {currency}"))
+    pdf.cell(46, 5, safe(f"Paid: {float(booking.get('total_amount', 0)):.2f} {currency}"), align="R")
+    y += 9
+    pdf.set_font("Helvetica", "", 7)
+    pdf.set_xy(12, y)
+    pdf.multi_cell(width, 3.6, safe(
+        f"{business.get('name', 'Chaddinox Cinema')} · {business.get('address', '')} · "
+        f"{business.get('phone', '')} · {business.get('email', '')}"
+    ), align="C")
+    pdf.ln(1)
+    pdf.set_font("Helvetica", "I", 7)
+    pdf.cell(width, 4, safe(f"Ticket {ticket.get('ticket_id', '')} · Keep this PDF for entry."), align="C")
+    return bytes(pdf.output())
+
+
 def register_user_routes(app: Flask) -> None:
     @app.get("/dashboard")
     @login_required
@@ -1575,6 +2207,9 @@ def register_user_routes(app: Flask) -> None:
                 form={},
                 form_token=issue_form_token("booking"),
                 max_tickets=app.config["MAX_TICKETS_PER_BOOKING"],
+                accessories=active_accessories(),
+                categories=accessory_categories(active_only=True),
+                selected_accessories={},
             )
 
         if not consume_form_token("booking", request.form.get("form_token", "")):
@@ -1609,71 +2244,27 @@ def register_user_routes(app: Flask) -> None:
                     form=request.form,
                     form_token=issue_form_token("booking"),
                     max_tickets=app.config["MAX_TICKETS_PER_BOOKING"],
+                    accessories=active_accessories(),
+                    categories=accessory_categories(active_only=True),
+                    selected_accessories=selected_accessory_map(request.form),
                 ),
                 400,
             )
 
-        hold_minutes = app.config["PENDING_HOLD_MINUTES"]
         booking = None
         try:
             with get_store().transaction() as data:
-                release_expired_holds(data, hold_minutes)
-                live_movie = next((m for m in data["movies"] if m.get("id") == movie_id), None)
-                if not live_movie or live_movie.get("status") != "published":
-                    raise BookingRejected("This movie is no longer available.")
-                seats = int(live_movie.get("available_seats", 0) or 0)
-                if quantity > seats:
-                    raise BookingRejected(f"Only {seats} seat(s) remain for this movie.")
-
-                subtotal = round(float(live_movie.get("ticket_price", 0) or 0) * quantity, 2)
-                discount = 0.0
-                applied_coupon = None
-                if coupon_code:
-                    applied_coupon = next(
-                        (
-                            c for c in data["coupons"]
-                            if c.get("code") == coupon_code and c.get("is_active")
-                        ),
-                        None,
-                    )
-                    if not applied_coupon:
-                        raise BookingRejected("Invalid or inactive coupon code.")
-                    max_uses = int(applied_coupon.get("max_uses", 0) or 0)
-                    if max_uses > 0 and int(applied_coupon.get("used_count", 0) or 0) >= max_uses:
-                        raise BookingRejected("This coupon has reached its usage limit.")
-                    _, discount = apply_coupon_discount(applied_coupon, subtotal)
-
-                total = max(0.0, round(subtotal - discount, 2))
-                session_key = str(uuid.uuid4())
-                now = _now()
-                record = {
-                    "booking_id": generate_booking_id(),
-                    "verification_code": generate_verification_code(),
-                    "user_id": user["id"],
-                    "movie_id": movie_id,
-                    "customer_name": customer_name,
-                    "contact_number": contact_number,
-                    "quantity": quantity,
-                    "subtotal": subtotal,
-                    "discount_amount": discount,
-                    "coupon_code": coupon_code if applied_coupon else "",
-                    "total_amount": total,
-                    "booking_time": now,
-                    "created_at": now,
-                    "verification_status": "pending",
-                    "payment_status": "paid" if total <= 0 else "pending",
-                    "payment_session_key": session_key,
-                }
-                if record["payment_status"] == "paid" and app.config["AUTO_CONFIRM_TICKETS"]:
-                    record.update(
-                        verification_status="verified", verified_at=now, verified_by="auto"
-                    )
-                record["id"] = _next_id(data["bookings"])
-                live_movie["available_seats"] = seats - quantity
-                if applied_coupon:
-                    applied_coupon["used_count"] = int(applied_coupon.get("used_count", 0) or 0) + 1
-                data["bookings"].append(record)
-                booking = dict(record)
+                booking = create_booking_record(
+                    data,
+                    user=user,
+                    movie_id=movie_id,
+                    quantity=quantity,
+                    customer_name=customer_name,
+                    contact_number=contact_number,
+                    coupon_code=coupon_code,
+                    accessory_form=request.form,
+                    payment_method="Online",
+                )
         except BookingRejected as exc:
             flash(str(exc), "danger")
             return (
@@ -1684,6 +2275,9 @@ def register_user_routes(app: Flask) -> None:
                     form=request.form,
                     form_token=issue_form_token("booking"),
                     max_tickets=app.config["MAX_TICKETS_PER_BOOKING"],
+                    accessories=active_accessories(),
+                    categories=accessory_categories(active_only=True),
+                    selected_accessories=selected_accessory_map(request.form),
                 ),
                 400,
             )
@@ -1691,8 +2285,10 @@ def register_user_routes(app: Flask) -> None:
         session["last_booking_id"] = booking["booking_id"]
 
         if booking["payment_status"] == "paid":
-            ensure_bill_for_booking(booking["id"])
-            flash("🎉 Booking confirmed! Your ticket and bill are ready.", "success")
+            finalize_paid_booking(
+                booking["id"], method=booking.get("payment_method", "Online"), actor=user
+            )
+            flash("Booking confirmed! Your ticket and bill are ready.", "success")
             return redirect(url_for("ticket_confirmation", booking_id=booking["booking_id"]))
 
         settings = db_settings()
@@ -1717,6 +2313,105 @@ def register_user_routes(app: Flask) -> None:
             return redirect(url_for("payment_qr", booking_id=booking["booking_id"]))
 
         return redirect(url_for("pay_page", booking_id=booking["booking_id"]))
+
+    @app.get("/cart")
+    @login_required
+    def cart_page():
+        user = current_user()
+        booking = open_cart_booking(user["id"])
+        movie = db_find_one("movies", id=booking.get("movie_id")) if booking else None
+        return render_template(
+            "cart.html",
+            booking=booking,
+            movie=movie,
+            accessories=active_accessories(),
+            categories=accessory_categories(active_only=True),
+            selected_accessories={line.get("accessory_id"): line.get("quantity", 0) for line in (booking or {}).get("accessories", [])},
+        )
+
+    @app.post("/cart/<booking_id>/accessories")
+    @login_required
+    def cart_update_accessories(booking_id: str):
+        user = current_user()
+        with get_store().transaction() as data:
+            booking = next(
+                (b for b in data["bookings"] if b.get("booking_id") == booking_id and b.get("user_id") == user["id"]),
+                None,
+            )
+            if not booking:
+                abort(404)
+            if booking.get("payment_status") == "paid" or booking.get("verification_status") not in {"pending", "verified"}:
+                flash("This booking can no longer be edited.", "warning")
+                return redirect(url_for("cart_page"))
+            lines, errors = parse_accessory_selection(data, request.form)
+            if errors:
+                for message in errors:
+                    flash(message, "danger")
+                return redirect(url_for("cart_page"))
+            restore_booking_accessories(data, booking)
+            for line in lines:
+                product = next((a for a in data["accessories"] if a.get("id") == line["accessory_id"]), None)
+                if product:
+                    product["stock_quantity"] = int(product.get("stock_quantity", 0) or 0) - int(line["quantity"])
+            booking["accessories"] = lines
+            booking["accessory_subtotal"] = round(sum(line["line_total"] for line in lines), 2)
+            booking["total_amount"] = max(
+                0.0,
+                round(
+                    float(booking.get("subtotal", 0) or 0)
+                    - float(booking.get("discount_amount", 0) or 0)
+                    + booking["accessory_subtotal"],
+                    2,
+                ),
+            )
+            booking["accessory_stock_restored"] = False
+            booking["payment_url"] = ""
+            booking["payment_requested_at"] = ""
+            for cart in data["carts"]:
+                if cart.get("booking_id") == booking["id"] and cart.get("status") == "active":
+                    cart["updated_at"] = _now()
+            cart_audit = {
+                "target": booking.get("booking_id"),
+                "lines": [{"name": line["name"], "quantity": line["quantity"]} for line in lines],
+                "total": booking["total_amount"],
+            }
+        audit_log(
+            "cart.accessories_updated",
+            actor=user,
+            target_type="booking",
+            target_id=cart_audit["target"],
+            details={"lines": cart_audit["lines"], "total": cart_audit["total"]},
+        )
+        flash("Your food & accessories have been updated.", "success")
+        return redirect(url_for("cart_page"))
+
+    @app.post("/cart/<booking_id>/cancel")
+    @login_required
+    def cart_cancel(booking_id: str):
+        user = current_user()
+        with get_store().transaction() as data:
+            booking = next(
+                (b for b in data["bookings"] if b.get("booking_id") == booking_id and b.get("user_id") == user["id"]),
+                None,
+            )
+            if not booking:
+                abort(404)
+            if booking.get("payment_status") == "paid" or booking.get("verification_status") not in {"pending", "verified"}:
+                flash("Only unpaid carts can be cancelled here.", "warning")
+                return redirect(url_for("cart_page"))
+            booking["verification_status"] = "cancelled"
+            booking["cancelled_at"] = _now()
+            booking["cancellation_reason"] = "Cart cancelled by customer"
+            movie = next((m for m in data["movies"] if m.get("id") == booking.get("movie_id")), None)
+            if movie:
+                movie["available_seats"] = int(movie.get("available_seats", 0) or 0) + int(booking.get("quantity", 0) or 0)
+            restore_booking_accessories(data, booking)
+            for cart in data["carts"]:
+                if cart.get("booking_id") == booking["id"] and cart.get("status") == "active":
+                    cart["status"] = "cancelled"
+                    cart["updated_at"] = _now()
+        flash("Cart cancelled and seats released.", "info")
+        return redirect(url_for("my_tickets"))
 
     def _owned_booking(booking_id: str):
         user = current_user()
@@ -2200,9 +2895,13 @@ def register_user_routes(app: Flask) -> None:
         bill = next(
             (b for b in db_all("bills") if b.get("booking_id") == booking["id"]), None
         )
+        tickets = ensure_tickets_for_booking(booking["id"]) if booking.get("payment_status") == "paid" else []
         return render_template(
             "ticket_confirmation.html",
             bill=bill,
+            tickets=tickets,
+            accessories=booking_accessories(booking),
+            accessory_summary=accessory_collection_summary(booking),
             booking={
                 **booking,
                 "title": movie.get("title", "Deleted movie"),
@@ -2211,6 +2910,59 @@ def register_user_routes(app: Flask) -> None:
                 "poster_url": movie.get("poster_url", ""),
                 "director": movie.get("director", ""),
             },
+        )
+
+    @app.get("/ticket/<booking_id>/<ticket_id>.pdf")
+    @login_required
+    def ticket_pdf_file(booking_id: str, ticket_id: str):
+        booking = _owned_booking(booking_id)
+        if booking.get("payment_status") != "paid":
+            abort(404)
+        ensure_tickets_for_booking(booking["id"])
+        ticket = db_find_one("tickets", booking_id=booking["id"], ticket_id=ticket_id)
+        if not ticket:
+            abort(404)
+        movie = db_find_one("movies", id=booking.get("movie_id")) or {}
+        settings = db_settings()
+        scan_url = url_for("ticket_public_scan", token=ticket["ticket_token"], _external=True)
+        data = ticket_pdf_bytes(
+            ticket,
+            {**booking, "currency": settings.get("currency", "BRAD")},
+            movie,
+            {
+                "name": settings.get("business_name", "Chaddinox Cinema"),
+                "address": settings.get("business_address", ""),
+                "phone": settings.get("business_phone", ""),
+                "email": settings.get("business_email", ""),
+            },
+            scan_url,
+        )
+        return send_file(
+            io.BytesIO(data),
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name=f"{ticket_id}.pdf",
+        )
+
+    @app.get("/ticket/verify/<token>")
+    def ticket_public_scan(token: str):
+        ticket = db_find_one("tickets", ticket_token=token)
+        if not ticket:
+            abort(404)
+        booking = db_find_one("bookings", id=ticket.get("booking_id"))
+        if not booking:
+            abort(404)
+        movie = db_find_one("movies", id=booking.get("movie_id")) or {}
+        user = db_find_one("users", id=booking.get("user_id")) or {}
+        return render_template(
+            "ticket_scan.html",
+            ticket=ticket,
+            booking=booking,
+            movie=movie,
+            customer=user,
+            accessories=booking_accessories(booking),
+            summary=accessory_collection_summary(booking),
+            admin_view=False,
         )
 
     @app.get("/my-tickets")
@@ -2247,6 +2999,11 @@ def register_user_routes(app: Flask) -> None:
                 ).lower()
                 if term not in haystack:
                     continue
+            if row.get("payment_status") == "paid":
+                row["tickets"] = ensure_tickets_for_booking(row["id"])
+            else:
+                row["tickets"] = []
+            row["accessory_summary"] = accessory_collection_summary(row)
             enriched.append(row)
         return render_template("my_tickets.html", bookings=enriched, search=search)
 
@@ -2269,6 +3026,12 @@ def register_user_routes(app: Flask) -> None:
             if booking.get("verification_status") not in {"pending", "verified"}:
                 flash("Used, cancelled or rejected tickets cannot be cancelled.", "warning")
                 return redirect(url_for("my_tickets"))
+            if any(t.get("booking_id") == booking["id"] and t.get("status") == "used" for t in data["tickets"]):
+                flash("A ticket on this booking has already been scanned, so it cannot be cancelled.", "warning")
+                return redirect(url_for("my_tickets"))
+            if any(int(line.get("collected_quantity", 0) or 0) > 0 for line in booking.get("accessories", [])):
+                flash("Food from this order has already been collected, so it cannot be cancelled online.", "warning")
+                return redirect(url_for("my_tickets"))
             booking["verification_status"] = "cancelled"
             booking["cancelled_at"] = _now()
             refund_due = booking.get("payment_status") == "paid"
@@ -2279,6 +3042,11 @@ def register_user_routes(app: Flask) -> None:
                 movie["available_seats"] = int(movie.get("available_seats", 0) or 0) + int(
                     booking.get("quantity", 0) or 0
                 )
+            restore_booking_accessories(data, booking)
+            for ticket in data["tickets"]:
+                if ticket.get("booking_id") == booking["id"] and ticket.get("status") == "valid":
+                    ticket["status"] = "cancelled"
+                    ticket["cancelled_at"] = _now()
             cancelled = True
 
         if cancelled:
@@ -2291,6 +3059,13 @@ def register_user_routes(app: Flask) -> None:
     @login_required
     def profile():
         user = current_user()
+        user_bookings = db_find("bookings", user_id=user["id"])
+        ticket_count = sum(
+            int(booking.get("quantity") or 0)
+            for booking in user_bookings
+            if booking.get("payment_status") == "paid"
+            and booking.get("verification_status") not in ("cancelled", "rejected")
+        )
         if request.method == "POST":
             full_name = (request.form.get("full_name") or "").strip()
             phone = (request.form.get("phone") or "").strip()
@@ -2314,7 +3089,7 @@ def register_user_routes(app: Flask) -> None:
             if errors:
                 for message in errors:
                     flash(message, "danger")
-                return render_template("profile.html", user=user), 400
+                return render_template("profile.html", user=user, ticket_count=ticket_count), 400
 
             updates = {"full_name": full_name, "phone": phone}
             if new_pw:
@@ -2324,7 +3099,7 @@ def register_user_routes(app: Flask) -> None:
             flash("Profile updated successfully.", "success")
             return redirect(url_for("profile"))
 
-        return render_template("profile.html", user=user)
+        return render_template("profile.html", user=user, ticket_count=ticket_count)
 
     @app.post("/api/validate-coupon")
     @login_required
@@ -2409,6 +3184,39 @@ def _movie_form_values(form, existing: dict | None = None) -> tuple[dict, list[s
     return values, errors
 
 
+def _accessory_form_values(form, existing: dict | None = None) -> tuple[dict, list[str]]:
+    existing = existing or {}
+    values = {
+        "name": (form.get("name") or "").strip(),
+        "description": (form.get("description") or "").strip(),
+        "category_id": parse_int(form.get("category_id"), default=None, minimum=1),
+        "price": parse_float(form.get("price"), default=None, minimum=0, maximum=1_000_000),
+        "stock_quantity": parse_int(form.get("stock_quantity"), default=None, minimum=0, maximum=1_000_000),
+        "display_order": parse_int(form.get("display_order"), default=0, minimum=0, maximum=1_000_000),
+        "status": (form.get("status") or "available").strip(),
+        "image_url": (form.get("image_url") or existing.get("image_url") or "").strip(),
+        "is_active": bool(form.get("is_active")),
+    }
+    errors = []
+    if not 2 <= len(values["name"]) <= 100:
+        errors.append("Product name is required (2–100 characters).")
+    if len(values["description"]) > 2000:
+        errors.append("Description is too long (max 2000 characters).")
+    if values["category_id"] is None:
+        errors.append("Choose a category.")
+    elif not db_find_one("accessory_categories", id=values["category_id"]):
+        errors.append("That category does not exist.")
+    if values["price"] is None:
+        errors.append("Selling price must be zero or more.")
+    if values["stock_quantity"] is None:
+        errors.append("Stock quantity must be a whole number.")
+    if values["status"] not in {"available", "unavailable"}:
+        errors.append("Status must be available or unavailable.")
+    if values["image_url"] and not (is_http_url(values["image_url"]) or values["image_url"].startswith("/static/")):
+        errors.append("Image URL must be a valid http(s) URL or a /static/ path.")
+    return values, errors
+
+
 def register_admin_routes(app: Flask) -> None:
     @app.get("/admin/")
     @admin_required
@@ -2447,15 +3255,17 @@ def register_admin_routes(app: Flask) -> None:
             for genre, count in sorted(genre_counter.items(), key=lambda item: -item[1])
         ]
 
-        cutoff = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
-        daily_map: dict[str, dict] = {}
-        for booking in bookings:
+        today = datetime.now().date()
+        days = [(today - timedelta(days=offset)).strftime("%Y-%m-%d") for offset in range(6, -1, -1)]
+        daily_map: dict[str, dict] = {
+            day: {"day": day, "cnt": 0, "rev": 0.0} for day in days
+        }
+        for booking in paid:
             day = str(booking.get("booking_time", ""))[:10]
-            if day >= cutoff:
-                entry = daily_map.setdefault(day, {"day": day, "cnt": 0, "rev": 0.0})
-                entry["cnt"] += 1
-                entry["rev"] += float(booking.get("total_amount", 0) or 0)
-        daily_stats = sorted(daily_map.values(), key=lambda item: item["day"])
+            if day in daily_map:
+                daily_map[day]["cnt"] += 1
+                daily_map[day]["rev"] += float(booking.get("total_amount", 0) or 0)
+        daily_stats = [daily_map[day] for day in days]
 
         return render_template(
             "admin/dashboard.html",
@@ -2559,17 +3369,141 @@ def register_admin_routes(app: Flask) -> None:
         flash(f"Movie {'hidden' if new_status == 'hidden' else 'published'}.", "info")
         return redirect(url_for("admin_movies"))
 
+    @app.route("/admin/bookings/create", methods=["GET", "POST"])
+    @admin_required
+    def admin_create_booking():
+        actor = current_user()
+        users = sorted(db_all("users"), key=lambda u: u.get("username", "").lower())
+        movies = sorted(
+            [m for m in db_all("movies") if m.get("status") == "published"],
+            key=lambda m: m.get("title", "").lower(),
+        )
+        if request.method == "POST":
+            user_id = parse_int(request.form.get("user_id"), default=None, minimum=1)
+            movie_id = parse_int(request.form.get("movie_id"), default=None, minimum=1)
+            quantity = parse_int(request.form.get("quantity"), default=None, minimum=1,
+                                 maximum=app.config["MAX_TICKETS_PER_BOOKING"])
+            selected_user = db_find_one("users", id=user_id) if user_id else None
+            movie = db_find_one("movies", id=movie_id) if movie_id else None
+            errors = []
+            if not selected_user:
+                errors.append("Choose a registered user.")
+            if not movie or movie.get("status") != "published":
+                errors.append("Choose a published movie.")
+            if quantity is None:
+                errors.append("Choose between 1 and the ticket limit.")
+            customer_name = (request.form.get("customer_name") or (selected_user or {}).get("full_name") or "").strip()
+            contact_number = (request.form.get("contact_number") or (selected_user or {}).get("phone") or "").strip()
+            if not 2 <= len(customer_name) <= 80:
+                errors.append("Customer name is required.")
+            if not PHONE_RE.match(contact_number):
+                errors.append("Enter a valid contact number.")
+            if errors:
+                for message in errors:
+                    flash(message, "danger")
+                return render_template(
+                    "admin/create_booking.html", users=users, movies=movies,
+                    accessories=active_accessories(), categories=accessory_categories(active_only=True),
+                    form=request.form, selected_accessories=selected_accessory_map(request.form),
+                ), 400
+            if not request.form.get("cash_collected"):
+                flash("Confirm that cash was collected before issuing tickets.", "danger")
+                return render_template(
+                    "admin/create_booking.html", users=users, movies=movies,
+                    accessories=active_accessories(), categories=accessory_categories(active_only=True),
+                    form=request.form, selected_accessories=selected_accessory_map(request.form),
+                ), 400
+            try:
+                with get_store().transaction() as data:
+                    booking = create_booking_record(
+                        data,
+                        user=selected_user,
+                        movie_id=movie_id,
+                        quantity=quantity,
+                        customer_name=customer_name,
+                        contact_number=contact_number,
+                        coupon_code=(request.form.get("coupon_code") or "").strip().upper(),
+                        accessory_form=request.form,
+                        payment_method="CASH",
+                        actor=actor,
+                        cash_collected=True,
+                    )
+            except BookingRejected as exc:
+                flash(str(exc), "danger")
+                return render_template(
+                    "admin/create_booking.html", users=users, movies=movies,
+                    accessories=active_accessories(), categories=accessory_categories(active_only=True),
+                    form=request.form, selected_accessories=selected_accessory_map(request.form),
+                ), 400
+            finalize_paid_booking(booking["id"], method="CASH", txn=booking.get("payment_txn", ""), actor=actor)
+            audit_log(
+                "booking.cash_created", actor=actor, target_type="booking",
+                target_id=booking.get("booking_id"),
+                details={"user_id": selected_user["id"], "amount": booking.get("total_amount")},
+            )
+            flash(f"Cash booking {booking['booking_id']} issued to @{selected_user['username']}.", "success")
+            return redirect(url_for("admin_booking_detail", booking_id=booking["booking_id"]))
+        return render_template(
+            "admin/create_booking.html", users=users, movies=movies,
+            accessories=active_accessories(), categories=accessory_categories(active_only=True),
+            form={}, selected_accessories={},
+        )
+
+    @app.get("/admin/bookings/<booking_id>")
+    @admin_required
+    def admin_booking_detail(booking_id: str):
+        booking = db_find_one("bookings", booking_id=booking_id)
+        if not booking:
+            abort(404)
+        movie = db_find_one("movies", id=booking.get("movie_id")) or {}
+        user = db_find_one("users", id=booking.get("user_id")) or {}
+        tickets = ensure_tickets_for_booking(booking["id"]) if booking.get("payment_status") == "paid" else []
+        bill = next((b for b in db_all("bills") if b.get("booking_id") == booking["id"]), None)
+        return render_template(
+            "admin/booking_detail.html",
+            booking={**booking, "title": movie.get("title", ""), "username": user.get("username", "")},
+            movie=movie,
+            customer=user,
+            tickets=tickets,
+            accessories=booking_accessories(booking),
+            summary=accessory_collection_summary(booking),
+            bill=bill,
+        )
+
     @app.get("/admin/bookings")
     @admin_required
     def admin_bookings():
         search = (request.args.get("q") or "").strip()
         status_filter = (request.args.get("status") or "").strip()
+        payment_filter = (request.args.get("payment") or "").strip()
+        collection_filter = (request.args.get("collection") or "").strip()
+        accessory_filter = parse_int(request.args.get("accessory"), default=None, minimum=1)
+        date_filter = (request.args.get("date") or "").strip()
+        ticket_filter = (request.args.get("ticket") or "").strip()
         users = {u["id"]: u for u in db_all("users")}
         movies = {m["id"]: m for m in db_all("movies")}
+        tickets_by_booking = {}
+        for ticket in db_all("tickets"):
+            tickets_by_booking.setdefault(ticket.get("booking_id"), []).append(ticket)
         enriched = []
         for booking in sorted(db_all("bookings"), key=lambda b: b.get("booking_time", ""), reverse=True):
             if status_filter and booking.get("verification_status") != status_filter:
                 continue
+            if payment_filter and booking.get("payment_method", "").upper() != payment_filter.upper():
+                continue
+            if date_filter and str(booking.get("booking_time", ""))[:10] != date_filter:
+                continue
+            summary = accessory_collection_summary(booking)
+            if collection_filter and summary["status"] != collection_filter:
+                continue
+            if accessory_filter and not any(
+                line.get("accessory_id") == accessory_filter for line in booking.get("accessories", [])
+            ):
+                continue
+            if ticket_filter:
+                booking_tickets = tickets_by_booking.get(booking["id"], [])
+                if not any(ticket_filter.upper() in str(t.get("ticket_id", "")).upper() for t in booking_tickets):
+                    continue
             user = users.get(booking.get("user_id"), {})
             movie = movies.get(booking.get("movie_id"), {})
             row = {
@@ -2577,21 +3511,33 @@ def register_admin_routes(app: Flask) -> None:
                 "title": movie.get("title", "Deleted movie"),
                 "username": user.get("username", "deleted"),
                 "email": user.get("email", ""),
+                "ticket_ids": [t.get("ticket_id") for t in tickets_by_booking.get(booking["id"], [])],
+                "accessory_summary": summary,
             }
             if search:
                 term = search.lower()
                 haystack = " ".join(
                     str(row.get(key, ""))
-                    for key in ("booking_id", "verification_code", "title", "username", "customer_name")
+                    for key in ("booking_id", "verification_code", "title", "username", "customer_name", "payment_txn")
                 ).lower()
                 if term not in haystack:
                     continue
             enriched.append(row)
+        paid = [b for b in enriched if b.get("payment_status") == "paid"]
         return render_template(
             "admin/bookings.html",
             bookings=enriched,
             search=search,
             status_filter=status_filter,
+            payment_filter=payment_filter,
+            collection_filter=collection_filter,
+            accessory_filter=accessory_filter,
+            date_filter=date_filter,
+            ticket_filter=ticket_filter,
+            accessories=sorted(db_all("accessories"), key=lambda a: a.get("name", "")),
+            total_accessory_revenue=sum(float(b.get("accessory_subtotal", 0) or 0) for b in paid),
+            total_order_revenue=sum(float(b.get("total_amount", 0) or 0) for b in paid),
+            pending_collection_count=sum(1 for b in paid if b["accessory_summary"]["remaining"] > 0),
         )
 
     @app.route("/admin/verify-ticket", methods=["GET", "POST"])
@@ -2640,6 +3586,10 @@ def register_admin_routes(app: Flask) -> None:
                             verified_at=_now(),
                             verified_by=current_user()["username"],
                         )
+                        if found.get("payment_status") == "paid":
+                            ensure_tickets_for_booking(found["id"])
+                        if target in {"used", "rejected"}:
+                            set_booking_tickets_status(found["id"], target, actor=current_user())
                         flash(f"Ticket marked as {target}.", "success")
                         found = db_find_one("bookings", id=found["id"])
 
@@ -2654,6 +3604,134 @@ def register_admin_routes(app: Flask) -> None:
                     "email": user.get("email", ""),
                 }
         return render_template("admin/verify_ticket.html", booking=booking)
+
+    @app.route("/admin/scan", methods=["GET", "POST"])
+    @admin_required
+    def admin_scan():
+        actor = current_user()
+        code = (request.values.get("token") or request.values.get("code") or "").strip()
+        action = request.form.get("action", "")
+        message = None
+        error = None
+        ticket = None
+        audit_action = None
+        audit_target = None
+        audit_details = {}
+        if action and code:
+            if action == "mark_used":
+                with get_store().transaction() as data:
+                    found = next(
+                        (t for t in data["tickets"] if t.get("ticket_token") == code or t.get("ticket_id") == code),
+                        None,
+                    )
+                    booking = next((b for b in data["bookings"] if b.get("id") == (found or {}).get("booking_id")), None)
+                    if not found or not booking:
+                        error = "Ticket not found."
+                    elif booking.get("payment_status") != "paid":
+                        error = "This booking is not paid."
+                    elif booking.get("verification_status") in {"cancelled", "rejected"}:
+                        error = "This booking was cancelled."
+                    elif booking.get("verification_status") == "pending":
+                        error = "This booking is awaiting confirmation."
+                    elif found.get("status") == "used":
+                        error = "TICKET ALREADY USED"
+                    elif found.get("status") != "valid":
+                        error = f"Ticket is {found.get('status', 'unavailable')}."
+                    else:
+                        found["status"] = "used"
+                        found["used_at"] = _now()
+                        found["used_by"] = actor.get("username", "")
+                        found["used_by_id"] = actor.get("id")
+                        redemption = {
+                            "ticket_id": found.get("ticket_id"),
+                            "ticket_token": found.get("ticket_token"),
+                            "booking_id": found.get("booking_id"),
+                            "admin_id": actor.get("id"),
+                            "admin_username": actor.get("username", ""),
+                            "scanned_at": _now(),
+                            "result": "used",
+                        }
+                        redemption["id"] = _next_id(data["redemptions"])
+                        data["redemptions"].append(redemption)
+                        message = f"Ticket {found.get('ticket_id')} marked as USED."
+                        audit_action = "ticket.marked_used"
+                        audit_target = found.get("ticket_id")
+                        audit_details = {"booking_id": found.get("booking_code")}
+            elif action == "collect":
+                try:
+                    accessory_id = int(request.form.get("accessory_id", ""))
+                    quantity = int(request.form.get("quantity", "0"))
+                except (TypeError, ValueError):
+                    error = "Choose a valid accessory quantity."
+                else:
+                    with get_store().transaction() as data:
+                        found = next(
+                            (t for t in data["tickets"] if t.get("ticket_token") == code or t.get("ticket_id") == code),
+                            None,
+                        )
+                        booking = next((b for b in data["bookings"] if b.get("id") == (found or {}).get("booking_id")), None)
+                        if not found or not booking:
+                            error = "Ticket not found."
+                        elif booking.get("payment_status") != "paid":
+                            error = "This booking is not paid."
+                        elif booking.get("verification_status") in {"cancelled", "rejected"}:
+                            error = "This booking was cancelled."
+                        else:
+                            line = next((l for l in booking.get("accessories", []) if l.get("accessory_id") == accessory_id), None)
+                            if not line:
+                                error = "That accessory is not on this booking."
+                            elif quantity <= 0:
+                                error = "Quantity must be at least 1."
+                            else:
+                                remaining = int(line.get("quantity", 0) or 0) - int(line.get("collected_quantity", 0) or 0)
+                                if quantity > remaining:
+                                    error = f"Only {remaining} remaining for {line.get('name')}."
+                                else:
+                                    line["collected_quantity"] = int(line.get("collected_quantity", 0) or 0) + quantity
+                                    collection = {
+                                        "booking_id": booking.get("id"),
+                                        "accessory_id": accessory_id,
+                                        "product_name": line.get("name", ""),
+                                        "quantity": quantity,
+                                        "collected_by": actor.get("username", ""),
+                                        "collected_by_id": actor.get("id"),
+                                        "collected_at": _now(),
+                                    }
+                                    collection["id"] = _next_id(data["accessory_collections"])
+                                    data["accessory_collections"].append(collection)
+                                    message = f"Collected {quantity} × {line.get('name')}."
+                                    audit_action = "accessory.collected"
+                                    audit_target = booking.get("booking_id")
+                                    audit_details = {"accessory": line.get("name"), "quantity": quantity}
+        if audit_action:
+            audit_log(
+                audit_action,
+                actor=actor,
+                target_type="booking" if audit_action == "accessory.collected" else "ticket",
+                target_id=audit_target,
+                details=audit_details,
+            )
+        if code:
+            ticket = next(
+                (t for t in db_all("tickets") if t.get("ticket_token") == code or t.get("ticket_id") == code),
+                None,
+            )
+        booking = db_find_one("bookings", id=ticket.get("booking_id")) if ticket else None
+        movie = db_find_one("movies", id=booking.get("movie_id")) if booking else None
+        customer = db_find_one("users", id=booking.get("user_id")) if booking else None
+        return render_template(
+            "admin/scan.html",
+            ticket=ticket,
+            booking=booking,
+            movie=movie,
+            customer=customer,
+            accessories=booking_accessories(booking) if booking else [],
+            summary=accessory_collection_summary(booking) if booking else None,
+            admin_view=True,
+            message=message,
+            error=error,
+            code=code,
+        )
 
     @app.get("/admin/users")
     @admin_required
@@ -2796,6 +3874,201 @@ def register_admin_routes(app: Flask) -> None:
         return redirect(url_for("admin_messages"))
 
     # -- settings ---------------------------------------------------------- #
+    @app.get("/admin/accessories")
+    @admin_required
+    def admin_accessories():
+        search = (request.args.get("q") or "").strip()
+        category_filter = parse_int(request.args.get("category"), default=None, minimum=1)
+        products = sorted(
+            db_all("accessories"),
+            key=lambda a: (int(a.get("display_order", 0) or 0), a.get("name", "").lower()),
+        )
+        categories = {c["id"]: c for c in db_all("accessory_categories")}
+        sales = {}
+        pending = {}
+        for booking in db_all("bookings"):
+            if booking.get("payment_status") != "paid" or booking.get("verification_status") in {"cancelled", "rejected"}:
+                continue
+            for line in booking.get("accessories", []):
+                key = line.get("accessory_id")
+                entry = sales.setdefault(key, {"quantity": 0, "revenue": 0.0, "orders": 0})
+                entry["quantity"] += int(line.get("quantity", 0) or 0)
+                entry["revenue"] += float(line.get("line_total", 0) or 0)
+                entry["orders"] += 1
+                if int(line.get("collected_quantity", 0) or 0) < int(line.get("quantity", 0) or 0):
+                    pending[key] = pending.get(key, 0) + int(line.get("quantity", 0) or 0) - int(line.get("collected_quantity", 0) or 0)
+        rows = []
+        for product in products:
+            if search and search.lower() not in " ".join(
+                str(product.get(k, "")) for k in ("name", "description")
+            ).lower():
+                continue
+            if category_filter and product.get("category_id") != category_filter:
+                continue
+            rows.append({
+                **product,
+                "category_name": categories.get(product.get("category_id"), {}).get("name", "Uncategorised"),
+                "sold": sales.get(product["id"], {}).get("quantity", 0),
+                "revenue": sales.get(product["id"], {}).get("revenue", 0.0),
+                "pending_collection": pending.get(product["id"], 0),
+            })
+        return render_template(
+            "admin/accessories.html",
+            accessories=rows,
+            categories=accessory_categories(),
+            search=search,
+            category_filter=category_filter,
+            total_revenue=sum(row["revenue"] for row in rows),
+        )
+
+    @app.route("/admin/accessories/add", methods=["GET", "POST"])
+    @admin_required
+    def admin_accessory_add():
+        categories = accessory_categories()
+        if not categories:
+            flash("Create a category before adding a product.", "warning")
+            return redirect(url_for("admin_accessory_categories"))
+        if request.method == "POST":
+            values, errors = _accessory_form_values(request.form)
+            try:
+                uploaded = save_poster_upload(
+                    request.files.get("image_file"), label="Product image", prefix="accessory"
+                )
+                if uploaded:
+                    values["image_url"] = uploaded
+            except ValueError as exc:
+                errors.append(str(exc))
+            if errors:
+                for message in errors:
+                    flash(message, "danger")
+                return render_template("admin/accessory_form.html", product=values, categories=categories, mode="add"), 400
+            values.update({"created_at": _now(), "updated_at": _now()})
+            product_id = db_insert("accessories", values)
+            audit_log("accessory.created", actor=current_user(), target_type="accessory", target_id=product_id, details=values)
+            flash(f"{values['name']} added to Food & Accessories.", "success")
+            return redirect(url_for("admin_accessories"))
+        return render_template(
+            "admin/accessory_form.html",
+            product={"is_active": True, "status": "available", "display_order": 0},
+            categories=categories,
+            mode="add",
+        )
+
+    @app.route("/admin/accessories/edit/<int:accessory_id>", methods=["GET", "POST"])
+    @admin_required
+    def admin_accessory_edit(accessory_id: int):
+        product = db_find_one("accessories", id=accessory_id)
+        if not product:
+            abort(404)
+        categories = accessory_categories()
+        if request.method == "POST":
+            values, errors = _accessory_form_values(request.form, product)
+            try:
+                uploaded = save_poster_upload(
+                    request.files.get("image_file"), label="Product image", prefix="accessory"
+                )
+                if uploaded:
+                    values["image_url"] = uploaded
+            except ValueError as exc:
+                errors.append(str(exc))
+            if errors:
+                for message in errors:
+                    flash(message, "danger")
+                return render_template(
+                    "admin/accessory_form.html",
+                    product={**product, **values},
+                    categories=categories,
+                    mode="edit",
+                ), 400
+            values["updated_at"] = _now()
+            db_update("accessories", accessory_id, **values)
+            audit_log("accessory.updated", actor=current_user(), target_type="accessory", target_id=accessory_id, details=values)
+            flash(f"{values['name']} updated.", "success")
+            return redirect(url_for("admin_accessories"))
+        return render_template(
+            "admin/accessory_form.html", product=product, categories=categories, mode="edit"
+        )
+
+    @app.post("/admin/accessories/toggle/<int:accessory_id>")
+    @admin_required
+    def admin_accessory_toggle(accessory_id: int):
+        product = db_find_one("accessories", id=accessory_id)
+        if not product:
+            abort(404)
+        new_state = not bool(product.get("is_active", True))
+        db_update("accessories", accessory_id, is_active=new_state, updated_at=_now())
+        audit_log("accessory.toggled", actor=current_user(), target_type="accessory", target_id=accessory_id, details={"is_active": new_state})
+        flash(f"{product.get('name')} is now {'active' if new_state else 'inactive'}.", "success")
+        return redirect(url_for("admin_accessories"))
+
+    @app.post("/admin/accessories/delete/<int:accessory_id>")
+    @admin_required
+    def admin_accessory_delete(accessory_id: int):
+        product = db_find_one("accessories", id=accessory_id)
+        if not product:
+            abort(404)
+        referenced = any(
+            line.get("accessory_id") == accessory_id
+            for booking in db_all("bookings")
+            for line in booking.get("accessories", [])
+        )
+        if referenced:
+            db_update("accessories", accessory_id, is_active=False, status="unavailable", updated_at=_now())
+            flash("This product appears on past orders, so it was deactivated instead of deleted.", "warning")
+        else:
+            db_delete("accessories", accessory_id)
+            flash(f"{product.get('name')} deleted.", "success")
+        audit_log("accessory.deleted", actor=current_user(), target_type="accessory", target_id=accessory_id)
+        return redirect(url_for("admin_accessories"))
+
+    @app.route("/admin/accessories/categories", methods=["GET", "POST"])
+    @admin_required
+    def admin_accessory_categories():
+        if request.method == "POST":
+            name = (request.form.get("name") or "").strip()
+            description = (request.form.get("description") or "").strip()
+            display_order = parse_int(request.form.get("display_order"), default=0, minimum=0, maximum=1_000_000)
+            if not 2 <= len(name) <= 60:
+                flash("Category name is required (2–60 characters).", "danger")
+            elif any(c.get("name", "").lower() == name.lower() for c in db_all("accessory_categories")):
+                flash("That category already exists.", "warning")
+            else:
+                category_id = db_insert(
+                    "accessory_categories",
+                    {"name": name, "description": description, "display_order": display_order, "is_active": True},
+                )
+                audit_log("category.created", actor=current_user(), target_type="category", target_id=category_id, details={"name": name})
+                flash(f"Category {name} added.", "success")
+            return redirect(url_for("admin_accessory_categories"))
+        rows = []
+        counts = {}
+        for product in db_all("accessories"):
+            counts[product.get("category_id")] = counts.get(product.get("category_id"), 0) + 1
+        for category in accessory_categories():
+            rows.append({**category, "product_count": counts.get(category["id"], 0)})
+        return render_template("admin/accessory_categories.html", categories=rows)
+
+    @app.post("/admin/accessories/categories/toggle/<int:category_id>")
+    @admin_required
+    def admin_accessory_category_toggle(category_id: int):
+        category = db_find_one("accessory_categories", id=category_id)
+        if not category:
+            abort(404)
+        new_state = not bool(category.get("is_active", True))
+        db_update("accessory_categories", category_id, is_active=new_state)
+        flash(f"Category {'activated' if new_state else 'deactivated'}.", "success")
+        return redirect(url_for("admin_accessory_categories"))
+
+    @app.post("/admin/accessories/categories/delete/<int:category_id>")
+    @admin_required
+    def admin_accessory_category_delete(category_id: int):
+        if any(p.get("category_id") == category_id for p in db_all("accessories")):
+            flash("Move or delete the products in this category first.", "warning")
+        else:
+            db_delete("accessory_categories", category_id)
+            flash("Category deleted.", "success")
+        return redirect(url_for("admin_accessory_categories"))
+
     @app.route("/admin/settings", methods=["GET", "POST"])
     @admin_required
     def admin_settings():

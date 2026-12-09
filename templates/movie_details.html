@@ -7,7 +7,7 @@
       {% if movie.poster_url %}
       <img src="{{ movie.poster_url }}" alt="{{ movie.title }}">
       {% else %}
-      <div style="aspect-ratio:2/3;background:var(--bg3);display:flex;align-items:center;justify-content:center;font-size:5rem;">🎬</div>
+      <div style="aspect-ratio:2/3;background:var(--bg3);display:flex;align-items:center;justify-content:center;"><svg class="poster-fallback-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2"/><path d="M7 4.5v15M17 4.5v15M2.5 9h4.5M2.5 15h4.5M17 9h4.5M17 15h4.5"/></svg></div>
       {% endif %}
     </div>
   </div>
@@ -16,7 +16,7 @@
       <div class="movie-tags" style="margin-bottom:0.75rem;">
         <span class="movie-tag">{{ movie.genre }}</span>
         <span class="movie-tag">{{ movie.duration }}</span>
-        {% if movie.release_date %}<span class="movie-tag">📅 {{ movie.release_date }}</span>{% endif %}
+        {% if movie.release_date %}<span class="movie-tag"><svg class="meta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>{{ movie.release_date }}</span>{% endif %}
       </div>
       <h1 class="movie-detail-title">{{ movie.title }}</h1>
     </div>
@@ -60,7 +60,7 @@
     </div>
     {% if movie.available_seats > 0 %}
       {% if current_user() and not current_user().is_admin %}
-      <a href="{{ url_for('book_ticket', movie_id=movie.id) }}" class="btn btn-primary btn-lg">🎟 Book Tickets</a>
+      <a href="{{ url_for('book_ticket', movie_id=movie.id) }}" class="btn btn-primary btn-lg">Book Tickets</a>
       {% elif not current_user() %}
       <a href="{{ url_for('login') }}" class="btn btn-primary btn-lg">Login to Book</a>
       {% endif %}

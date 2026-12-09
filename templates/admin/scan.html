@@ -1,0 +1,99 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Scan & Validate Ticket{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div><h1 class="page-title">Scan &amp; Validate Ticket</h1><p class="page-subtitle">Scan a ticket QR code or enter the ticket ID. Ticket entry and food collection are separate.</p></div>
+</div>
+
+{% if message %}<div class="flash flash-success" role="status"><span>✓</span><span class="flash-text">{{ message }}</span></div>{% endif %}
+{% if error %}<div class="flash flash-danger" role="alert"><span>✕</span><span class="flash-text">{{ error }}</span></div>{% endif %}
+
+<form class="filter-bar" method="get" action="{{ url_for('admin_scan') }}">
+  <input type="text" name="code" value="{{ code }}" placeholder="Paste QR token or ticket ID..." autofocus>
+  <button class="btn btn-primary" type="submit">Look up ticket</button>
+</form>
+
+{% if not ticket and not code %}
+<div class="scan-help">
+  <div class="card">
+    <div class="card-header">How to scan</div>
+    <div class="card-body">
+      <ol class="steps-list">
+        <li>Focus the field above and scan the QR code with a keyboard-wedge scanner.</li>
+        <li>Most scanners submit the form with Enter, so the ticket result opens immediately.</li>
+        <li>Confirm the ticket details, then mark it used once.</li>
+      </ol>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header">Entry and food are separate</div>
+    <div class="card-body">
+      <p class="muted">Marking a ticket used permits cinema entry. Food and accessories are collected separately, so staff can hand them over without changing the ticket status.</p>
+      <p class="form-hint">A used ticket cannot be admitted again. Cancelled or unpaid bookings are rejected.</p>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if ticket and booking %}
+<div class="scan-result {{ 'scan-used' if ticket.status == 'used' else 'scan-valid' }}">
+  <div class="scan-result-head">
+    <div>
+      <div class="muted small">Ticket</div>
+      <h2>{{ ticket.ticket_id }}</h2>
+      <div class="muted">{{ ticket.movie_title }} · {{ ticket.screen }} · Seat {{ ticket.seat_number }}</div>
+    </div>
+    <span class="badge {{ 'badge-blue' if ticket.status == 'used' else 'badge-green' if ticket.status == 'valid' else 'badge-red' }} badge-lg">{{ ticket.status|upper }}</span>
+  </div>
+  <div class="scan-grid">
+    <div><span class="muted small">Booking</span><strong>{{ booking.booking_id }}</strong></div>
+    <div><span class="muted small">Customer</span><strong>{{ customer.username if customer else booking.customer_name }}</strong></div>
+    <div><span class="muted small">Show</span><strong>{{ booking.booking_time[:16] }}</strong></div>
+    <div><span class="muted small">Payment</span><strong>{{ booking.payment_method }} · {{ booking.payment_status|upper }}</strong></div>
+    <div><span class="muted small">Ticket status</span><strong>{{ ticket.status|upper }}</strong></div>
+    <div><span class="muted small">Used at</span><strong>{{ ticket.used_at[:16] if ticket.used_at else '—' }}</strong></div>
+  </div>
+
+  {% if ticket.status == 'used' and not message %}
+  <div class="alert alert-danger"><strong>TICKET ALREADY USED</strong>{% if ticket.used_at %} at {{ ticket.used_at[:16] }}{% endif %}. Do not permit entry.</div>
+  {% elif booking.payment_status != 'paid' %}
+  <div class="alert alert-warning">Payment has not been confirmed. Do not permit entry.</div>
+  {% elif booking.verification_status in ['cancelled','rejected'] %}
+  <div class="alert alert-danger">This booking is {{ booking.verification_status }}. Do not permit entry.</div>
+  {% else %}
+  <form method="POST" action="{{ url_for('admin_scan') }}" onsubmit="return confirm('Mark this ticket as USED? This cannot be undone.');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="code" value="{{ ticket.ticket_token }}">
+    <input type="hidden" name="action" value="mark_used">
+    <button class="btn btn-primary btn-lg" type="submit">MARK AS USED</button>
+  </form>
+  {% endif %}
+
+  <div class="scan-accessories">
+    <h3>Food &amp; accessories</h3>
+    {% if accessories %}
+    <p class="muted">Collection status: <strong>{{ summary.status|replace('_',' ')|title }}</strong> · {{ summary.collected }}/{{ summary.purchased }} collected. Marking the ticket used does not collect food.</p>
+    <div class="table-wrapper"><table class="data-table"><thead><tr><th>Item</th><th>Purchased</th><th>Collected</th><th>Remaining</th><th>Collect</th></tr></thead><tbody>
+      {% for line in accessories %}
+      {% set remaining = line.quantity - line.get('collected_quantity',0) %}
+      <tr><td>{{ line.name }}</td><td>{{ line.quantity }}</td><td>{{ line.get('collected_quantity',0) }}</td><td>{{ remaining }}</td><td>
+        {% if remaining > 0 and booking.payment_status == 'paid' and booking.verification_status not in ['cancelled','rejected'] %}
+        <form method="POST" action="{{ url_for('admin_scan') }}" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="code" value="{{ ticket.ticket_token }}">
+          <input type="hidden" name="action" value="collect">
+          <input type="hidden" name="accessory_id" value="{{ line.accessory_id }}">
+          <input type="number" name="quantity" min="1" max="{{ remaining }}" value="1" class="form-control qty-small">
+          <button class="btn btn-primary btn-xs" type="submit">Collect</button>
+        </form>
+        {% else %}<span class="badge badge-green">Collected</span>{% endif %}
+      </td></tr>
+      {% endfor %}
+    </tbody></table></div>
+    {% else %}<p class="muted">No food or accessories on this booking.</p>{% endif %}
+  </div>
+</div>
+{% elif code %}
+<div class="empty-state"><h3>Ticket not found</h3><p>Check the QR token or ticket ID and try again.</p></div>
+{% endif %}
+{% endblock %}

@@ -12,8 +12,12 @@
 {% endif %}
 <style>
   .bill-shell { padding: 1.5rem; background: #141414; min-height: 70vh; }
-  .bill-toolbar { max-width: 110mm; margin: 0 auto 1rem; display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
-  .bill-toolbar .form-group { margin: 0; }
+  .bill-toolbar { max-width: 760px; margin: 0 auto 1.25rem; display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; }
+  .bill-toolbar-left, .bill-toolbar-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .bill-toolbar .form-group { margin: 0; display: flex; align-items: center; gap: .5rem; }
+  .bill-toolbar .form-label { margin: 0; white-space: nowrap; }
+  .bill-toolbar select.form-control { width: auto; min-width: 140px; min-height: 36px; padding: .35rem 2rem .35rem .6rem; }
+  @media (max-width: 640px) { .bill-toolbar, .bill-toolbar-actions, .bill-toolbar .form-group { width: 100%; } .bill-toolbar select.form-control { flex: 1; } }
   .receipt {
     width: {{ receipt_width }}; max-width: 100%; margin: 0 auto; background: #fff; color: #000;
     border: 2px solid #000; padding: {{ receipt_padding }}; box-sizing: border-box;
@@ -75,19 +79,23 @@
 {% block content %}
 <div class="bill-shell">
   <div class="bill-toolbar no-print">
-    <a class="btn btn-ghost btn-sm" href="{{ url_for('bills_list') if not current_user().is_admin else url_for('admin_bills') }}">← All bills</a>
-    <form method="get" action="{{ url_for('bill_view', bill_number=bill.bill_number) }}" class="form-group">
-      <label class="form-label" for="paper">Paper size</label>
-      <select class="form-control" id="paper" name="paper">
-        <option value="a4" {% if paper == 'a4' %}selected{% endif %}>A4</option>
-        <option value="a5" {% if paper == 'a5' %}selected{% endif %}>A5</option>
-        <option value="58" {% if paper == '58' %}selected{% endif %}>58 mm receipt</option>
-        <option value="80" {% if paper == '80' %}selected{% endif %}>80 mm receipt</option>
-      </select>
-      <button class="btn btn-ghost btn-sm" type="submit">Apply</button>
-    </form>
-    <button class="btn btn-primary btn-sm" type="button" data-action="print">🖨 Print bill</button>
-    <a class="btn btn-ghost btn-sm" href="{{ url_for('bill_pdf', bill_number=bill.bill_number, paper=paper) }}">⬇ Download PDF</a>
+    <div class="bill-toolbar-left">
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('bills_list') if not current_user().is_admin else url_for('admin_bills') }}">← All bills</a>
+    </div>
+    <div class="bill-toolbar-actions">
+      <form method="get" action="{{ url_for('bill_view', bill_number=bill.bill_number) }}" class="form-group">
+        <label class="form-label" for="paper">Paper size</label>
+        <select class="form-control" id="paper" name="paper">
+          <option value="a4" {% if paper == 'a4' %}selected{% endif %}>A4</option>
+          <option value="a5" {% if paper == 'a5' %}selected{% endif %}>A5</option>
+          <option value="58" {% if paper == '58' %}selected{% endif %}>58 mm receipt</option>
+          <option value="80" {% if paper == '80' %}selected{% endif %}>80 mm receipt</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" type="submit">Apply</button>
+      </form>
+      <button class="btn btn-primary btn-sm" type="button" data-action="print">Print bill</button>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('bill_pdf', bill_number=bill.bill_number, paper=paper) }}">Download PDF</a>
+    </div>
   </div>
 
   <article class="receipt receipt-{{ paper }}" id="billReceipt">

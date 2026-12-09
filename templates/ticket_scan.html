@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Ticket {{ ticket.ticket_id }}{% endblock %}
+{% block content %}
+<div class="scan-public">
+  <div class="page-header">
+    <div><h1 class="page-title">Ticket verification</h1><p class="page-subtitle">{{ ticket.ticket_id }} · {{ movie.title if movie else '' }}</p></div>
+    <span class="badge badge-lg {{ 'badge-blue' if ticket.status == 'used' else 'badge-green' if ticket.status == 'valid' else 'badge-red' }}">{{ ticket.status|upper }}</span>
+  </div>
+  <div class="card"><div class="card-body">
+    <div class="scan-grid">
+      <div><span class="muted small">Booking</span><strong>{{ booking.booking_id }}</strong></div>
+      <div><span class="muted small">Customer</span><strong>@{{ customer.username if customer else '—' }}</strong></div>
+      <div><span class="muted small">Movie</span><strong>{{ movie.title if movie else '' }}</strong></div>
+      <div><span class="muted small">Show</span><strong>{{ booking.booking_time[:16] }}</strong></div>
+      <div><span class="muted small">Screen / seat</span><strong>{{ ticket.screen }} · {{ ticket.seat_number }}</strong></div>
+      <div><span class="muted small">Payment</span><strong>{{ booking.payment_method }} · {{ booking.payment_status|upper }}</strong></div>
+    </div>
+    {% if ticket.status == 'used' %}<div class="alert alert-warning" style="margin-top:1rem;"><strong>This ticket has already been used.</strong>{% if ticket.used_at %} Scanned at {{ ticket.used_at[:16] }}.{% endif %}</div>{% endif %}
+    <h3 style="margin-top:1.5rem;">Food &amp; accessories</h3>
+    {% if accessories %}
+    <p class="muted">Shared across this booking · {{ summary.collected }}/{{ summary.purchased }} collected · {{ summary.status|replace('_',' ')|title }}</p>
+    <div class="table-wrapper"><table class="data-table"><thead><tr><th>Item</th><th>Quantity</th><th>Collected</th></tr></thead><tbody>
+      {% for line in accessories %}<tr><td>{{ line.name }}</td><td>{{ line.quantity }}</td><td>{{ line.get('collected_quantity',0) }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<p class="muted">No food or accessories on this booking.</p>{% endif %}
+    <p class="form-hint" style="margin-top:1rem;">Staff can validate this ticket from the admin Scan &amp; Validate screen. This public page does not change ticket status.</p>
+  </div></div>
+</div>
+{% endblock %}

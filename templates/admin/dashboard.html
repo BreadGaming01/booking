@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-title">📊 Admin Dashboard</h1>
+    <h1 class="page-title">Admin Dashboard</h1>
     <p class="page-subtitle">Welcome back, {{ current_user().full_name }}</p>
   </div>
   <div style="font-size:0.8rem;color:var(--gray);">{{ now().strftime('%B %d, %Y') }}</div>
@@ -11,32 +11,26 @@
 
 <div class="stats-grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin-bottom:2rem;">
   <div class="stat-card">
-    <div class="stat-icon">👥</div>
     <div class="stat-value" data-animate="{{ stats.total_users }}">{{ stats.total_users }}</div>
     <div class="stat-label">Total Users</div>
   </div>
   <div class="stat-card">
-    <div class="stat-icon">🎬</div>
     <div class="stat-value" data-animate="{{ stats.total_movies }}">{{ stats.total_movies }}</div>
     <div class="stat-label">Movies</div>
   </div>
   <div class="stat-card">
-    <div class="stat-icon">🎟</div>
     <div class="stat-value" data-animate="{{ stats.total_bookings }}">{{ stats.total_bookings }}</div>
     <div class="stat-label">Total Bookings</div>
   </div>
   <div class="stat-card">
-    <div class="stat-icon">✅</div>
     <div class="stat-value" data-animate="{{ stats.verified }}">{{ stats.verified }}</div>
     <div class="stat-label">Verified</div>
   </div>
   <div class="stat-card">
-    <div class="stat-icon">⏳</div>
     <div class="stat-value" data-animate="{{ stats.pending }}">{{ stats.pending }}</div>
     <div class="stat-label">Pending</div>
   </div>
   <div class="stat-card">
-    <div class="stat-icon">💰</div>
     <div class="stat-value">{{ "{:,.0f}".format(stats.revenue) }}</div>
     <div class="stat-label">BRAD Revenue</div>
   </div>
@@ -44,7 +38,7 @@
 
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;margin-bottom:2rem;">
   <div class="card">
-    <div class="card-header">📊 Bookings by Genre</div>
+    <div class="card-header">Bookings by Genre</div>
     <div class="card-body">
       {% if genre_stats %}
       <canvas id="genreChart" data-values='{{ genre_stats|tojson }}'></canvas>
@@ -54,7 +48,7 @@
     </div>
   </div>
   <div class="card">
-    <div class="card-header">📈 Revenue — Last 7 Days (BRAD)</div>
+    <div class="card-header">Revenue — Last 7 Days (BRAD)</div>
     <div class="card-body">
       {% if daily_stats %}
       <canvas id="dailyChart" data-values='{{ daily_stats|tojson }}'></canvas>
@@ -67,7 +61,7 @@
 
 <div class="card">
   <div class="card-header">
-    🎟 Recent Bookings
+    Recent Bookings
     <a href="{{ url_for('admin_bookings') }}" class="btn btn-ghost btn-sm">View All</a>
   </div>
   {% if recent_bookings %}

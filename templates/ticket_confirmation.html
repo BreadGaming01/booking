@@ -2,21 +2,21 @@
 {% block title %}Ticket — {{ booking.booking_id }}{% endblock %}
 {% block content %}
 <div class="ticket-container">
-  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;margin-bottom:1rem;">
     <a href="{{ url_for('my_tickets') }}" style="color:var(--gray);font-size:0.85rem;">← My Tickets</a>
     <div style="display:flex;gap:0.5rem;flex-wrap:wrap;justify-content:flex-end;">
       {% if bill %}
-      <a href="{{ url_for('bill_view', bill_number=bill.bill_number) }}" class="btn btn-ghost btn-sm no-print">🧾 Bill</a>
-      <a href="{{ url_for('bill_pdf', bill_number=bill.bill_number) }}" class="btn btn-ghost btn-sm no-print">⬇ PDF</a>
+      <a href="{{ url_for('bill_view', bill_number=bill.bill_number) }}" class="btn btn-ghost btn-sm no-print">Bill</a>
+      <a href="{{ url_for('bill_pdf', bill_number=bill.bill_number) }}" class="btn btn-ghost btn-sm no-print">PDF</a>
       {% endif %}
-      <button type="button" data-action="print" class="btn btn-ghost btn-sm no-print">🖨 Print</button>
-      <button type="button" data-action="download-ticket" class="btn btn-primary btn-sm no-print">⬇ Download</button>
+      <button type="button" data-action="print" class="btn btn-ghost btn-sm no-print">Print</button>
+      <button type="button" data-action="download-ticket" class="btn btn-primary btn-sm no-print">Download</button>
     </div>
   </div>
 
   <div class="ticket" id="ticketContent">
     <div class="ticket-header">
-      <div class="ticket-logo">🎬 CHADDINOX</div>
+      <div class="ticket-logo">CHADDINOX</div>
       <div class="ticket-subtitle">CINEMA TICKET · OFFICIAL</div>
     </div>
     <div class="ticket-body">
@@ -42,7 +42,7 @@
           <div class="ticket-field-value">{{ booking.quantity }}</div>
         </div>
         <div>
-          <div class="ticket-field-label">Subtotal</div>
+          <div class="ticket-field-label">Ticket subtotal</div>
           <div class="ticket-field-value">{{ "%.2f"|format(booking.get('subtotal', booking.total_amount)) }} BRAD</div>
         </div>
         {% if booking.get('discount_amount', 0) > 0 %}
@@ -53,6 +53,12 @@
         <div>
           <div class="ticket-field-label">Discount</div>
           <div class="ticket-field-value" style="color:var(--success);">− {{ "%.2f"|format(booking.discount_amount) }} BRAD</div>
+        </div>
+        {% endif %}
+        {% if booking.get('accessory_subtotal', 0) %}
+        <div>
+          <div class="ticket-field-label">Food subtotal</div>
+          <div class="ticket-field-value">{{ "%.2f"|format(booking.get('accessory_subtotal', 0)) }} BRAD</div>
         </div>
         {% endif %}
         <div>
@@ -69,6 +75,38 @@
         </div>
       </div>
 
+      {% if tickets %}
+      <div class="ticket-divider">INDIVIDUAL TICKETS</div>
+      <div class="ticket-list">
+        {% for t in tickets %}
+        <div class="ticket-list-row">
+          <div><strong>{{ t.ticket_id }}</strong><div class="muted small">Seat {{ t.seat_number }} · {{ t.screen }}</div></div>
+          <div class="ticket-list-actions">
+            <span class="badge {{ 'badge-blue' if t.status == 'used' else 'badge-green' if t.status == 'valid' else 'badge-red' }}">{{ t.status|upper }}</span>
+            <a class="btn btn-ghost btn-sm no-print" href="{{ url_for('ticket_pdf_file', booking_id=booking.booking_id, ticket_id=t.ticket_id) }}">PDF</a>
+            <a class="btn btn-ghost btn-sm no-print" href="{{ url_for('ticket_public_scan', token=t.ticket_token) }}">View</a>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if accessories %}
+      <div class="ticket-divider">FOOD &amp; ACCESSORIES</div>
+      <div class="ticket-accessories">
+        <div class="muted small">Shared across this booking · {{ accessory_summary.collected }}/{{ accessory_summary.purchased }} collected · {{ accessory_summary.status|replace('_',' ')|title }}</div>
+        <table>
+          <thead><tr><th>Item</th><th>Qty</th><th>Collected</th><th>Amount</th></tr></thead>
+          <tbody>
+            {% for line in accessories %}
+            <tr><td>{{ line.name }}</td><td>{{ line.quantity }}</td><td>{{ line.get('collected_quantity',0) }}</td><td>{{ "%.2f"|format(line.line_total) }} BRAD</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <p class="muted small">Show any ticket at the food counter. Ticket entry and food collection are tracked separately.</p>
+      </div>
+      {% endif %}
+
       <div class="ticket-divider">VERIFICATION</div>
 
       <div class="ticket-code">
@@ -83,7 +121,7 @@
 
     <div class="ticket-status">
       {% if booking.verification_status == 'pending' %}
-        <span class="badge badge-yellow" style="font-size:0.85rem;">⏳ Pending Verification</span>
+        <span class="badge badge-yellow" style="font-size:0.85rem;">Pending Verification</span>
       {% elif booking.verification_status == 'verified' %}
         <span class="badge badge-green" style="font-size:0.85rem;">✓ Confirmed — Ready to Use</span>
       {% elif booking.verification_status == 'used' %}

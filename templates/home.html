@@ -7,7 +7,7 @@
 <div class="hero">
   <div class="hero-bg"></div>
   <div class="hero-content">
-    <div class="hero-badge">🎬 Now Showing</div>
+    <div class="hero-badge">Now Showing</div>
     <h1>Experience Cinema<br>Like Never <span class="highlight">Before</span></h1>
     <p>Book tickets for the latest blockbusters, indie gems, and everything in between. Your seat is waiting.</p>
     <div class="hero-actions">
@@ -45,7 +45,7 @@
       {% if movie.poster_url %}
       <img class="featured-img" src="{{ movie.poster_url }}" alt="{{ movie.title }}">
       {% else %}
-      <div class="featured-img" style="background:var(--bg3);display:flex;align-items:center;justify-content:center;font-size:5rem;">🎬</div>
+      <div class="featured-img" style="background:var(--bg3);display:flex;align-items:center;justify-content:center;"><svg class="poster-fallback-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2"/><path d="M7 4.5v15M17 4.5v15M2.5 9h4.5M2.5 15h4.5M17 9h4.5M17 15h4.5"/></svg></div>
       {% endif %}
       <div class="featured-overlay">
         <div class="featured-info">
@@ -74,7 +74,7 @@
 {% if trending and not search %}
 <section class="section" id="movies">
   <div class="section-header">
-    <h2 class="section-title">🔥 Trending <span class="accent">Now</span></h2>
+    <h2 class="section-title">Trending <span class="accent">Now</span></h2>
     <a href="{{ url_for('home') }}" class="section-link">View All →</a>
   </div>
   <div class="movies-grid">
@@ -103,7 +103,6 @@
   </div>
   {% else %}
   <div class="empty-state">
-    <div class="empty-icon">🎬</div>
     <h3>No movies found</h3>
     <p>Try a different search term or browse all movies.</p>
     <a href="{{ url_for('home') }}" class="btn btn-primary">Browse All</a>
@@ -116,7 +115,7 @@
 {% if upcoming and not search and not genre_filter %}
 <section class="section section-alt">
   <div class="section-header">
-    <h2 class="section-title">🗓 Coming <span class="accent">Soon</span></h2>
+    <h2 class="section-title">Coming <span class="accent">Soon</span></h2>
   </div>
   <div class="movies-grid">
     {% for movie in upcoming %}

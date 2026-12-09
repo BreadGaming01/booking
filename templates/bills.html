@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <div class="hero-badge">🧾 Billing</div>
+    <div class="hero-badge">Billing</div>
     <h1 class="page-title">{{ 'All Bills' if admin_view else 'My Bills' }}</h1>
     <p class="muted-small">Every bill is issued only after a verified payment.</p>
   </div>
@@ -46,7 +46,6 @@
 {% else %}
 <div class="bills-shell">
 <div class="empty-state">
-  <div class="empty-icon">🧾</div>
   <h3>No bills yet</h3>
   <p>Bills appear here automatically after a payment is verified.</p>
   <a class="btn btn-primary" href="{{ url_for('home') }}">Browse movies</a>

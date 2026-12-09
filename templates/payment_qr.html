@@ -3,14 +3,17 @@
 {% block content %}
 <div class="checkout-grid">
   <section class="checkout-main">
-    <div class="hero-badge">💳 CFB Secure Payment</div>
+    <div class="hero-badge">CFB Secure Payment</div>
     <h1 class="checkout-title">Scan to pay</h1>
     <p class="muted-small">Booking <strong class="text-red">{{ booking.booking_id }}</strong> · {{ booking.title }}</p>
 
     <div class="summary-card">
       <div class="summary-row"><span>Movie</span><strong>{{ booking.title }}</strong></div>
       <div class="summary-row"><span>Tickets</span><strong>{{ booking.quantity }}</strong></div>
-      <div class="summary-row"><span>Subtotal</span><strong>{{ "%.2f"|format(booking.subtotal) }} BRAD</strong></div>
+      {% if booking.get('accessories') %}
+      <div class="summary-row"><span>Food &amp; accessories</span><strong>{{ "%.2f"|format(booking.get('accessory_subtotal', 0)) }} BRAD</strong></div>
+      {% endif %}
+      <div class="summary-row"><span>Subtotal</span><strong>{{ "%.2f"|format(booking.subtotal + booking.get('accessory_subtotal', 0)) }} BRAD</strong></div>
       {% if booking.get('discount_amount', 0) > 0 %}
       <div class="summary-row"><span>Discount</span><strong class="text-success">− {{ "%.2f"|format(booking.discount_amount) }} BRAD</strong></div>
       {% endif %}

@@ -1,0 +1,65 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Food & Accessories{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Food &amp; Accessories Management</h1>
+    <p class="page-subtitle">{{ accessories|length }} product(s) · {{ "%.2f"|format(total_revenue) }} BRAD accessory revenue</p>
+  </div>
+  <div class="header-actions">
+    <a href="{{ url_for('admin_accessory_categories') }}" class="btn btn-ghost">Categories</a>
+    <a href="{{ url_for('admin_accessory_add') }}" class="btn btn-primary">+ Add accessory</a>
+  </div>
+</div>
+
+<form class="filter-bar" method="get" action="{{ url_for('admin_accessories') }}">
+  <input type="search" name="q" value="{{ search }}" placeholder="Search products...">
+  <select name="category">
+    <option value="">All categories</option>
+    {% for c in categories %}
+    <option value="{{ c.id }}" {% if category_filter == c.id %}selected{% endif %}>{{ c.name }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn btn-primary btn-sm" type="submit">Filter</button>
+  {% if search or category_filter %}<a class="btn btn-ghost btn-sm" href="{{ url_for('admin_accessories') }}">Clear</a>{% endif %}
+</form>
+
+{% if accessories %}
+<div class="table-wrapper">
+  <table class="data-table">
+    <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Sold</th><th>Revenue</th><th>Pending</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for a in accessories %}
+      <tr>
+        <td>
+          <div class="admin-product-cell">
+            {% if a.image_url %}<img src="{{ a.image_url }}" alt="" class="admin-product-thumb">{% else %}<span class="admin-product-thumb placeholder">{{ a.name[0]|upper }}</span>{% endif %}
+            <div><strong>{{ a.name }}</strong><div class="muted small">{{ a.description|truncate(70) if a.description else '—' }}</div></div>
+          </div>
+        </td>
+        <td>{{ a.category_name }}</td>
+        <td>{{ "%.2f"|format(a.price) }} BRAD</td>
+        <td><span class="{% if a.stock_quantity|int <= 0 %}text-danger{% elif a.stock_quantity|int < 10 %}text-warning{% endif %}">{{ a.stock_quantity }}</span></td>
+        <td>{{ a.sold }}</td>
+        <td>{{ "%.2f"|format(a.revenue) }} BRAD</td>
+        <td>{% if a.pending_collection %}<span class="badge badge-yellow">{{ a.pending_collection }}</span>{% else %}—{% endif %}</td>
+        <td>
+          {% if a.is_active %}<span class="badge badge-green">Active</span>{% else %}<span class="badge badge-red">Inactive</span>{% endif %}
+          {% if a.status != 'available' %}<span class="badge badge-yellow">Unavailable</span>{% endif %}
+        </td>
+        <td>
+          <div class="table-actions">
+            <a class="btn btn-ghost btn-xs" href="{{ url_for('admin_accessory_edit', accessory_id=a.id) }}">Edit</a>
+            <form method="POST" action="{{ url_for('admin_accessory_toggle', accessory_id=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-xs" type="submit">{{ 'Deactivate' if a.is_active else 'Activate' }}</button></form>
+            <form method="POST" action="{{ url_for('admin_accessory_delete', accessory_id=a.id) }}" onsubmit="return confirm('Delete {{ a.name }}? Past orders are preserved.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-xs text-danger" type="submit">Delete</button></form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state"><h3>No accessories found</h3><p>Add samosas, popcorn, drinks and more for customers to buy with tickets.</p><a class="btn btn-primary" href="{{ url_for('admin_accessory_add') }}">Add your first accessory</a></div>
+{% endif %}
+{% endblock %}

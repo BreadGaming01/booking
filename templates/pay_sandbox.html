@@ -3,7 +3,7 @@
 {% block content %}
 <div class="pay-container">
   <div class="pay-intro">
-    <div class="hero-badge">🧪 CFB Sandbox</div>
+    <div class="hero-badge">CFB Sandbox</div>
     <h1>Complete Your Payment</h1>
     <p class="muted-small">Test checkout — no real card is charged.</p>
   </div>
@@ -17,6 +17,13 @@
     <div class="pay-body">
       <div class="pay-row"><span class="label">Movie</span><span class="value">{{ booking.title }}</span></div>
       <div class="pay-row"><span class="label">Booking ID</span><span class="value text-red">{{ booking.booking_id }}</span></div>
+      <div class="pay-row"><span class="label">Tickets ({{ booking.quantity }})</span><span class="value">{{ "%.2f"|format(booking.subtotal) }} BRAD</span></div>
+      {% if booking.get('accessories') %}
+      <div class="pay-row"><span class="label">Food &amp; accessories</span><span class="value">{{ "%.2f"|format(booking.get('accessory_subtotal', 0)) }} BRAD</span></div>
+      {% endif %}
+      {% if booking.get('discount_amount', 0) %}
+      <div class="pay-row"><span class="label">Coupon ({{ booking.coupon_code }})</span><span class="value">− {{ "%.2f"|format(booking.discount_amount) }} BRAD</span></div>
+      {% endif %}
       <div class="pay-row pay-row-total"><span class="label">Total</span><span class="value text-red">{{ "%.2f"|format(booking.total_amount) }} BRAD</span></div>
     </div>
 
@@ -46,7 +53,6 @@
           </div>
         </div>
         <div class="notice notice-warning">
-          <span class="notice-icon">🧪</span>
           <div>
             <div class="notice-title">Sandbox payment</div>
             <div class="notice-text">Use test card <strong>4242 4242 4242 4242</strong>, any future expiry, and any 3-digit CVC. No money is charged.</div>

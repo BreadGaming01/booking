@@ -1,81 +1,76 @@
 {% extends "admin/base_admin.html" %}
-{% block title %}Bookings{% endblock %}
+{% block title %}Orders & Bookings{% endblock %}
 {% block content %}
-
 <div class="page-header">
   <div>
-    <h1 class="page-title">🎟 Booking Management</h1>
-    <p class="page-subtitle">{{ bookings|length }} booking(s) found</p>
+    <h1 class="page-title">Orders &amp; Bookings</h1>
+    <p class="page-subtitle">{{ bookings|length }} order(s) · {{ "%.2f"|format(total_order_revenue) }} BRAD order revenue · {{ "%.2f"|format(total_accessory_revenue) }} BRAD food revenue</p>
   </div>
-  <a href="{{ url_for('admin_verify_ticket') }}" class="btn btn-primary">✅ Verify Ticket</a>
+  <div class="header-actions">
+    <a href="{{ url_for('admin_create_booking') }}" class="btn btn-primary">+ Create cash booking</a>
+    <a href="{{ url_for('admin_scan') }}" class="btn btn-ghost">Scan ticket</a>
+  </div>
 </div>
 
-<form class="filter-bar" action="{{ url_for('admin_bookings') }}" method="get">
-  <input type="text" name="q" placeholder="Search by ID, code, movie, user..." value="{{ search }}">
+<div class="stats-grid compact-stats">
+  <div class="stat-card"><div class="stat-label">Food revenue</div><div class="stat-value">{{ "%.2f"|format(total_accessory_revenue) }}</div><div class="stat-sub">BRAD</div></div>
+  <div class="stat-card"><div class="stat-label">Orders with food pending</div><div class="stat-value">{{ pending_collection_count }}</div><div class="stat-sub">awaiting collection</div></div>
+  <div class="stat-card"><div class="stat-label">Total orders</div><div class="stat-value">{{ bookings|length }}</div><div class="stat-sub">filtered</div></div>
+</div>
+
+<form class="filter-bar filter-grid" action="{{ url_for('admin_bookings') }}" method="get">
+  <input type="text" name="q" placeholder="Booking, txn, movie, user..." value="{{ search }}">
+  <input type="text" name="ticket" placeholder="Ticket ID" value="{{ ticket_filter }}">
+  <input type="date" name="date" value="{{ date_filter }}">
   <select name="status">
-    <option value="" {% if not status_filter %}selected{% endif %}>All Statuses</option>
-    <option value="pending"   {% if status_filter=='pending' %}selected{% endif %}>Pending</option>
-    <option value="verified"  {% if status_filter=='verified' %}selected{% endif %}>Verified</option>
-    <option value="used"      {% if status_filter=='used' %}selected{% endif %}>Used</option>
-    <option value="cancelled" {% if status_filter=='cancelled' %}selected{% endif %}>Cancelled</option>
-    <option value="rejected"  {% if status_filter=='rejected' %}selected{% endif %}>Rejected</option>
+    <option value="">All ticket statuses</option>
+    {% for s in ['pending','verified','used','cancelled','rejected'] %}<option value="{{ s }}" {% if status_filter==s %}selected{% endif %}>{{ s|title }}</option>{% endfor %}
+  </select>
+  <select name="payment">
+    <option value="">All payment methods</option>
+    {% for p in ['Online','CFB','Sandbox','CASH'] %}<option value="{{ p }}" {% if payment_filter==p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+  </select>
+  <select name="collection">
+    <option value="">All collection states</option>
+    <option value="not_collected" {% if collection_filter=='not_collected' %}selected{% endif %}>Not collected</option>
+    <option value="partially_collected" {% if collection_filter=='partially_collected' %}selected{% endif %}>Partially collected</option>
+    <option value="collected" {% if collection_filter=='collected' %}selected{% endif %}>Collected</option>
+  </select>
+  <select name="accessory">
+    <option value="">All products</option>
+    {% for a in accessories %}<option value="{{ a.id }}" {% if accessory_filter==a.id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}
   </select>
   <button type="submit" class="btn btn-primary btn-sm">Filter</button>
-  {% if search or status_filter %}<a href="{{ url_for('admin_bookings') }}" class="btn btn-ghost btn-sm">Clear</a>{% endif %}
+  {% if search or status_filter or payment_filter or collection_filter or accessory_filter or date_filter or ticket_filter %}<a href="{{ url_for('admin_bookings') }}" class="btn btn-ghost btn-sm">Clear</a>{% endif %}
 </form>
 
 {% if bookings %}
 <div class="table-wrapper">
-  <table>
-    <thead>
-      <tr><th>Booking ID</th><th>Movie</th><th>Customer</th><th>User</th><th>Qty</th><th>Coupon</th><th>Amount</th><th>Payment</th><th>Status</th><th>Date</th></tr>
-    </thead>
+  <table class="data-table">
+    <thead><tr><th>Booking</th><th>Movie / Tickets</th><th>Customer</th><th>Food</th><th>Amount</th><th>Payment</th><th>Status</th><th>Date</th><th></th></tr></thead>
     <tbody>
       {% for b in bookings %}
       <tr>
+        <td><code class="text-red">{{ b.booking_id }}</code><div class="muted small">{{ b.verification_code }}</div></td>
+        <td><strong>{{ b.title }}</strong><div class="muted small">{{ b.quantity }} ticket(s){% if b.ticket_ids %} · {{ b.ticket_ids[:2]|join(', ') }}{% if b.ticket_ids|length > 2 %} +{{ b.ticket_ids|length - 2 }} more{% endif %}{% endif %}</div></td>
+        <td>{{ b.customer_name }}<div class="muted small">@{{ b.username }} · {{ b.contact_number }}</div></td>
         <td>
-          <code style="font-size:0.78rem;color:var(--red);">{{ b.booking_id }}</code><br>
-          <span style="font-size:0.7rem;color:var(--gray2);">{{ b.verification_code }}</span>
+          {% if b.accessories %}
+          <span class="badge {{ 'badge-green' if b.accessory_summary.status == 'collected' else 'badge-yellow' if b.accessory_summary.status == 'partially_collected' else 'badge-red' }}">{{ b.accessory_summary.collected }}/{{ b.accessory_summary.purchased }} collected</span>
+          <div class="muted small">{{ "%.2f"|format(b.get('accessory_subtotal',0)) }} BRAD</div>
+          {% else %}<span class="muted">—</span>{% endif %}
         </td>
-        <td style="font-weight:600;font-size:0.85rem;">{{ b.title }}</td>
-        <td>
-          <div style="font-size:0.85rem;">{{ b.customer_name }}</div>
-          <div style="font-size:0.75rem;color:var(--gray);">{{ b.contact_number }}</div>
-        </td>
-        <td style="font-size:0.8rem;color:var(--gray);">@{{ b.username }}</td>
-        <td>{{ b.quantity }}</td>
-        <td>
-          {% if b.get('coupon_code') %}
-          <code style="font-size:0.75rem;color:var(--success);">{{ b.coupon_code }}</code><br>
-          <span style="font-size:0.72rem;color:var(--success);">−{{ "%.2f"|format(b.get('discount_amount',0)) }}</span>
-          {% else %}
-          <span style="color:var(--gray2);">—</span>
-          {% endif %}
-        </td>
-        <td style="font-weight:600;">{{ "%.2f"|format(b.total_amount) }} BRAD</td>
-        <td>
-          {% if b.payment_status == 'paid' %}<span class="badge badge-green">Paid</span>
-          {% else %}<span class="badge badge-yellow">{{ b.payment_status }}</span>{% endif %}
-        </td>
-        <td>
-          {% if b.verification_status == 'pending' %}<span class="badge badge-yellow">Pending</span>
-          {% elif b.verification_status == 'verified' %}<span class="badge badge-green">Verified</span>
-          {% elif b.verification_status == 'used' %}<span class="badge badge-blue">Used</span>
-          {% elif b.verification_status == 'cancelled' %}<span class="badge badge-red">Cancelled</span>
-          {% elif b.verification_status == 'rejected' %}<span class="badge badge-red">Rejected</span>
-          {% endif %}
-        </td>
-        <td style="font-size:0.78rem;color:var(--gray);">{{ b.booking_time[:16] }}</td>
+        <td><strong>{{ "%.2f"|format(b.total_amount) }} BRAD</strong>{% if b.get('discount_amount',0) %}<div class="muted small">−{{ "%.2f"|format(b.discount_amount) }} coupon</div>{% endif %}</td>
+        <td>{% if b.payment_status == 'paid' %}<span class="badge badge-green">Paid</span>{% else %}<span class="badge badge-yellow">{{ b.payment_status|title }}</span>{% endif %}<div class="muted small">{{ b.payment_method or '—' }}</div></td>
+        <td><span class="badge {% if b.verification_status == 'verified' %}badge-green{% elif b.verification_status == 'used' %}badge-blue{% elif b.verification_status in ['cancelled','rejected'] %}badge-red{% else %}badge-yellow{% endif %}">{{ b.verification_status|title }}</span></td>
+        <td class="muted small">{{ b.booking_time[:16] }}</td>
+        <td><a class="btn btn-ghost btn-xs" href="{{ url_for('admin_booking_detail', booking_id=b.booking_id) }}">View</a></td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
 {% else %}
-<div class="empty-state">
-  <div class="empty-icon">🎟</div>
-  <h3>No bookings found</h3>
-  <p>{% if search or status_filter %}Try different filters.{% else %}No bookings yet.{% endif %}</p>
-</div>
+<div class="empty-state"><h3>No orders found</h3><p>{% if search or status_filter or payment_filter or collection_filter or accessory_filter or date_filter or ticket_filter %}Try different filters.{% else %}No bookings yet.{% endif %}</p></div>
 {% endif %}
 {% endblock %}

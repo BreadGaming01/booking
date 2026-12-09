@@ -4,12 +4,11 @@
 <div class="auth-page">
   <div class="auth-card" style="max-width:560px;">
     {% if status == 'paid' %}
-      <div class="hero-badge" style="margin-bottom:0.75rem;">✓ Payment verified</div>
+      <div class="hero-badge" style="margin-bottom:0.75rem;">Payment verified</div>
       <h1 class="auth-title">Your ticket is confirmed</h1>
       <p class="auth-subtitle">Booking {{ booking.booking_id }} · {{ "%.2f"|format(booking.total_amount) }} BRAD</p>
       {% if bill %}
         <div class="notice notice-success">
-          <span class="notice-icon">🧾</span>
           <div>
             <div class="notice-title">Bill {{ bill.bill_number }}</div>
             <div class="notice-text">Log in to view, print or download your bill.</div>

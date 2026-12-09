@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Your Cart{% endblock %}
+{% block content %}
+<div class="cart-page">
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Your Cart</h1>
+    <p class="page-subtitle">Tickets and cinema food in one checkout.</p>
+  </div>
+  <a href="{{ url_for('home') }}" class="btn btn-ghost">← Continue shopping</a>
+</div>
+
+{% if booking %}
+<div class="cart-layout">
+  <div class="cart-main">
+    <section class="card">
+      <div class="card-header">Tickets</div>
+      <div class="card-body cart-ticket">
+        {% if movie and movie.poster_url %}
+        <img src="{{ movie.poster_url }}" alt="{{ movie.title }}" class="cart-poster">
+        {% endif %}
+        <div class="cart-ticket-info">
+          <h2>{{ movie.title if movie else 'Cinema tickets' }}</h2>
+          <p>{{ movie.genre if movie else '' }}{% if movie and movie.duration %} · {{ movie.duration }}{% endif %}</p>
+          <dl>
+            <div><dt>Booking</dt><dd>{{ booking.booking_id }}</dd></div>
+            <div><dt>Show date</dt><dd>{{ booking.booking_time[:10] }}</dd></div>
+            <div><dt>Show time</dt><dd>{{ booking.booking_time[11:16] }}</dd></div>
+            <div><dt>Tickets</dt><dd>{{ booking.quantity }}</dd></div>
+            <div><dt>Seats</dt><dd>General admission</dd></div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <form method="POST" action="{{ url_for('cart_update_accessories', booking_id=booking.booking_id) }}" id="cartAccessoriesForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% include "partials/accessories_picker.html" %}
+      <div class="cart-actions">
+        <button type="submit" class="btn btn-primary">Save food &amp; accessories</button>
+        <a href="{{ url_for('cart_page') }}" class="btn btn-ghost">Reset changes</a>
+      </div>
+    </form>
+  </div>
+
+  <aside class="cart-summary card">
+    <div class="card-header">Order summary</div>
+    <div class="card-body">
+      <div class="summary-row"><span>Tickets ({{ booking.quantity }})</span><span>{{ "%.2f"|format(booking.subtotal) }} BRAD</span></div>
+      <div class="summary-row"><span>Food &amp; accessories</span><span>{{ "%.2f"|format(booking.get('accessory_subtotal', 0)) }} BRAD</span></div>
+      {% if booking.get('discount_amount', 0) > 0 %}
+      <div class="summary-row discount"><span>Coupon {{ booking.coupon_code }}</span><span>− {{ "%.2f"|format(booking.discount_amount) }} BRAD</span></div>
+      {% endif %}
+      <div class="summary-row total"><span>Total</span><span>{{ "%.2f"|format(booking.total_amount) }} BRAD</span></div>
+
+      {% if booking.accessories %}
+      <div class="cart-mini-list">
+        <h4>Food &amp; accessories</h4>
+        {% for line in booking.accessories %}
+        <div><span>{{ line.name }} × {{ line.quantity }}</span><span>{{ "%.2f"|format(line.line_total) }}</span></div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if booking.payment_status == 'paid' %}
+      <a href="{{ url_for('ticket_confirmation', booking_id=booking.booking_id) }}" class="btn btn-primary w-100">View tickets</a>
+      {% else %}
+      <a href="{{ url_for('pay_page', booking_id=booking.booking_id) }}" class="btn btn-primary btn-lg w-100">Proceed to payment</a>
+      <p class="form-hint" style="text-align:center;">One secure payment for tickets and food.</p>
+      {% endif %}
+      <form method="POST" action="{{ url_for('cart_cancel', booking_id=booking.booking_id) }}" onsubmit="return confirm('Cancel this cart and release the seats?');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-ghost w-100" style="margin-top:0.6rem;color:var(--danger);">Cancel cart</button>
+      </form>
+    </div>
+  </aside>
+</div>
+{% else %}
+<div class="empty-state">
+  <h3>Your cart is empty</h3>
+  <p>Choose a movie, pick your seats and add food or accessories.</p>
+  <a href="{{ url_for('home') }}" class="btn btn-primary">Browse movies</a>
+</div>
+{% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+  const inputs = [...document.querySelectorAll('.accessory-input')];
+  const badge = document.getElementById('accessoryCount');
+  const refreshCount = () => {
+    if (!badge) return;
+    const count = inputs.reduce((sum, input) => sum + (parseInt(input.value) || 0), 0);
+    badge.textContent = count + ' item' + (count === 1 ? '' : 's');
+  };
+  document.querySelectorAll('.qty-step').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const input = document.getElementById(btn.dataset.target);
+      if (!input || input.disabled) return;
+      const max = parseInt(input.max) || 999;
+      input.value = Math.min(max, Math.max(0, (parseInt(input.value) || 0) + parseInt(btn.dataset.step)));
+      refreshCount();
+    });
+  });
+  inputs.forEach(input => input.addEventListener('input', refreshCount));
+  refreshCount();
+</script>
+{% endblock %}

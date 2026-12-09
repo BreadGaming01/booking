@@ -9,14 +9,16 @@ Built with Flask and a single JSON data file — no database server to install.
 **Customers**
 - Browse, search and filter the movie catalogue, with featured and coming-soon sections
 - Book up to 10 seats per order with server-side availability checks and seat holds
+- Add food and accessories to a booking, edit quantities in the cart, and see the itemised total at checkout
 - Apply percentage or fixed-amount coupons (validated server-side)
 - Pay through the live CFB gateway, or through the built-in CFB Sandbox checkout for testing
 - Scan-to-pay QR screen for live gateway payments, with automatic status polling
 - Automatic invoice/bill after every verified payment, with QR verification, print view and A4/A5/58 mm/80 mm PDF
-- Ticket page with booking ID and verification code; print or download
+- Ticket page with booking ID, one scannable QR per ticket, food collection status, print view and PDF download
+- Public ticket verification page for door staff; used tickets are rejected on the next scan
 - Paid tickets are confirmed automatically, so the verification code is immediately usable at the gate
 - Stay signed in across browser restarts (30 days, one year with "remember me") until you log out
-- Cancel an unused booking (pending or confirmed) and release its seats automatically
+- Cancel an unused booking (pending or confirmed) and release its seats and food stock automatically
 - Dashboard, booking history, profile and password management
 - Contact form that creates a real message for staff
 
@@ -24,7 +26,9 @@ Built with Flask and a single JSON data file — no database server to install.
 - Dashboard with revenue, bookings, genre and daily charts
 - Movie CRUD with poster upload (type/size validated) or poster URL
 - Booking search and status filtering
-- Ticket verification workflow: scan a confirmed ticket and mark it used (or verify/reject manually when auto-confirm is disabled)
+- Food and accessories catalogue with categories, prices, stock, availability, image upload and revenue/collection reporting
+- Ticket verification workflow: scan a confirmed ticket, mark it used once, and collect food items without changing ticket status
+- Booking filters for payment, ticket status, food collection state and individual products
 - Coupon management with usage limits
 - User management (block/unblock, delete only when no bookings exist)
 - Contact inbox with handled/new states
@@ -143,7 +147,7 @@ Admins choose the payment mode in **Admin → Business & CFB**:
 
 The QR screen polls `/pay/<booking>/status` every few seconds. The callback URL is `GET/POST /payment/done?status=success&session_key=...&txn=...`. Every callback verifies the provider response, the session key and the exact amount before marking the booking paid. A mismatch is rejected and logged; no ticket or bill is issued. A callback can be retried safely: the bill is created exactly once per booking.
 
-The default is Sandbox when no token is configured. When you save Live mode the app probes the base URL and warns you if it returns an error, so an expired tunnel or Replit URL is obvious immediately. If a live payment attempt cannot reach the gateway and `ALLOW_DEMO_PAYMENTS=1`, the app opens the sandbox checkout automatically instead of leaving the booking pending. A successful payment confirms the ticket automatically; staff then scan the code in **Admin → Verify Ticket** and mark it used at the entrance.
+The default is Sandbox when no token is configured. When you save Live mode the app probes the base URL and warns you if it returns an error, so an expired tunnel or Replit URL is obvious immediately. If a live payment attempt cannot reach the gateway and `ALLOW_DEMO_PAYMENTS=1`, the app opens the sandbox checkout automatically instead of leaving the booking pending. A successful payment confirms the ticket automatically; staff then scan the code in **Admin → Scan & Validate** and mark it used at the entrance.
 
 ## Data storage and admin settings
 
@@ -151,7 +155,7 @@ Admin changes (business details, tax, bill prefix/footer, CFB URL, token, paymen
 
 ## Data storage
 
-`db.json` holds users, movies, bookings, bills, coupons, messages and business/gateway settings. Writes are atomic (temp file + `os.replace`) and guarded by an inter-process lock, so concurrent requests cannot corrupt the file or oversell seats.
+`db.json` holds users, movies, bookings, carts, tickets, ticket redemptions, accessories, accessory categories, accessory collections, payments, bills, coupons, messages, audit logs and business/gateway settings. Writes are atomic (temp file + `os.replace`) and guarded by an inter-process lock, so concurrent requests cannot corrupt the file or oversell seats.
 
 - A corrupt file is copied to `db.json.corrupt-<timestamp>` and the request fails loudly instead of silently wiping data.
 - `db.json.lock` is a runtime lock file and is ignored by Git.
@@ -168,7 +172,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The suite covers public pages, CSRF enforcement, signup/login/logout, safe redirects, the full booking → payment → ticket → cancellation flow, oversell and duplicate-submission protection, coupon validation, ownership checks, admin authorization, movie CRUD guards, verification transitions, expired seat holds, fail-closed payment verification, the contact inbox and upload validation. `tests/test_payments.py` starts a real local CFB-compatible HTTP server and exercises QR generation, status polling, amount-mismatch rejection, callback idempotency, bill creation, PDF output and public bill verification. Tests use an isolated temporary database.
+The suite covers public pages, CSRF enforcement, signup/login/logout, safe redirects, the full booking → payment → ticket → cancellation flow, oversell and duplicate-submission protection, coupon validation, ownership checks, admin authorization, movie CRUD guards, verification transitions, expired seat holds, fail-closed payment verification, the contact inbox and upload validation. `tests/test_accessories.py` covers the accessory catalogue, cart totals, stock reservation and release, ticket PDFs, public ticket verification, admin scanning, duplicate-scan rejection and food collection. `tests/test_payments.py` starts a real local CFB-compatible HTTP server and exercises QR generation, status polling, amount-mismatch rejection, callback idempotency, bill creation, PDF output and public bill verification. Tests use an isolated temporary database.
 
 ## Production deployment
 
@@ -225,7 +229,7 @@ tests/                 Pytest suite
 
 ### Confirm you are running the current build
 
-Open `/healthz`. A current build returns `"version": "2.6.0"` together with the session and ticket settings. The footer also shows `v2.6.0`. If `/healthz` is missing or the version is older, an old process is still running: stop it and start the app again.
+Open `/healthz`. A current build returns `"version": "2.7.0"` together with the session and ticket settings. The footer also shows `v2.7.0`. If `/healthz` is missing or the version is older, an old process is still running: stop it and start the app again.
 
 ### "400 session expired" on login or admin forms
 
@@ -263,6 +267,7 @@ This page means the POST arrived with no cookie at all, so the server had no ses
 - Rate limiting is in-memory per worker; use Redis for a multi-worker, multi-host deployment.
 - Email/SMS notifications are not sent; tickets are shown in-app and can be printed.
 - The cinema model sells tickets per movie, not per showtime — this matches the original application.
+- Food stock is reserved when it is added to a cart and released when the cart expires or is cancelled. Collected food is never returned to stock.
 - Tickets are auto-confirmed after payment by default. Set `AUTO_CONFIRM_TICKETS=0` if staff must check every payment before a ticket becomes valid.
 - Real payments require a configured CFB gateway; Sandbox mode is test-only and never charges money.
 

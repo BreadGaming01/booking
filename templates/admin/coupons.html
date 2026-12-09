@@ -4,7 +4,7 @@
 
 <div class="page-header">
   <div>
-    <h1 class="page-title">🏷 Coupon Management</h1>
+    <h1 class="page-title">Coupon Management</h1>
     <p class="page-subtitle">Create and manage discount codes</p>
   </div>
   <a href="{{ url_for('admin_add_coupon') }}" class="btn btn-primary">+ New Coupon</a>
@@ -88,7 +88,6 @@
 </div>
 {% else %}
 <div class="empty-state">
-  <div class="empty-icon">🏷</div>
   <h3>No coupons found</h3>
   <p>{% if search %}No coupons match "{{ search }}".{% else %}Create your first coupon to offer discounts.{% endif %}</p>
   <a href="{{ url_for('admin_add_coupon') }}" class="btn btn-primary">Create Coupon</a>
@@ -97,7 +96,7 @@
 
 <!-- Quick examples -->
 <div class="card" style="margin-top:2rem;max-width:640px;">
-  <div class="card-header">💡 Coupon Examples</div>
+  <div class="card-header">Coupon Examples</div>
   <div class="card-body" style="font-size:0.875rem;color:var(--gray);line-height:2;">
     <div>• <strong style="color:var(--white);">20% off</strong> — Type: Percent, Value: 20, any limit</div>
     <div>• <strong style="color:var(--white);">5 BRAD off</strong> — Type: Fixed, Value: 5</div>

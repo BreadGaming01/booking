@@ -6,22 +6,22 @@
     <div class="sidebar-section">
       <div class="sidebar-label">Main</div>
       <a href="{{ url_for('dashboard') }}" class="{% if request.endpoint=='dashboard' %}active{% endif %}">
-        <span class="icon">🏠</span> Dashboard
+Dashboard
       </a>
-      <a href="{{ url_for('home') }}"><span class="icon">🎬</span> Browse Movies</a>
+      <a href="{{ url_for('home') }}">Browse Movies</a>
       <a href="{{ url_for('my_tickets') }}" class="{% if request.endpoint=='my_tickets' %}active{% endif %}">
-        <span class="icon">🎟</span> My Tickets
+My Tickets
       </a>
     </div>
     <div class="sidebar-section">
       <div class="sidebar-label">Account</div>
       <a href="{{ url_for('profile') }}" class="{% if request.endpoint=='profile' %}active{% endif %}">
-        <span class="icon">👤</span> Profile
+Profile
       </a>
-      <a href="{{ url_for('contact') }}"><span class="icon">📬</span> Support</a>
+      <a href="{{ url_for('contact') }}">Support</a>
       <form method="POST" action="{{ url_for('logout') }}" class="sidebar-logout">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="sidebar-link"><span class="icon">🚪</span> Logout</button>
+          <button type="submit" class="sidebar-link">Logout</button>
         </form>
     </div>
   </aside>
@@ -29,7 +29,7 @@
   <main class="main-content">
     <div class="page-header">
       <div>
-        <h1 class="page-title">👋 Welcome, {{ user.full_name.split()[0] }}!</h1>
+        <h1 class="page-title">Welcome, {{ user.full_name.split()[0] }}!</h1>
         <p class="page-subtitle">Here's what's happening with your account</p>
       </div>
       <a href="{{ url_for('home') }}" class="btn btn-primary">Browse Movies</a>
@@ -37,12 +37,10 @@
 
     <div class="stats-grid">
       <div class="stat-card">
-        <div class="stat-icon">🎟</div>
         <div class="stat-value" data-animate="{{ total_bookings }}">{{ total_bookings }}</div>
         <div class="stat-label">Total Bookings</div>
       </div>
       <div class="stat-card">
-        <div class="stat-icon">💰</div>
         <div class="stat-value">{{ "{:,.0f}".format(total_spent) }}</div>
         <div class="stat-label">BRAD Spent</div>
       </div>
@@ -50,7 +48,7 @@
 
     <div class="card mb-3">
       <div class="card-header">
-        🎟 Recent Bookings
+        Recent Bookings
         <a href="{{ url_for('my_tickets') }}" class="section-link" style="font-size:0.8rem;">View All →</a>
       </div>
       {% if bookings %}
@@ -91,7 +89,6 @@
       </div>
       {% else %}
       <div class="empty-state">
-        <div class="empty-icon">🎬</div>
         <h3>No bookings yet</h3>
         <p>Browse movies and book your first ticket!</p>
         <a href="{{ url_for('home') }}" class="btn btn-primary">Browse Movies</a>
@@ -101,7 +98,7 @@
 
     <div>
       <div class="section-header" style="margin-bottom:1rem;">
-        <h2 class="section-title">🔥 Trending Movies</h2>
+        <h2 class="section-title">Trending Movies</h2>
         <a href="{{ url_for('home') }}" class="section-link">Browse All →</a>
       </div>
       <div class="movies-grid">
