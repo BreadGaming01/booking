@@ -402,4 +402,31 @@
 
   window.printTicket = printTicket;
   window.downloadTicket = downloadTicket;
+
+  // --------------------------------------------------------------------- //
+  // Generic print and copy actions
+  // --------------------------------------------------------------------- //
+  document.querySelectorAll('[data-action="print"]').forEach(function (button) {
+    button.addEventListener('click', function () { window.print(); });
+  });
+
+  document.querySelectorAll('[data-copy-target]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var input = document.getElementById(button.getAttribute('data-copy-target'));
+      if (!input) return;
+      var value = input.value || input.textContent || '';
+      var done = function () {
+        var original = button.textContent;
+        button.textContent = 'Copied';
+        setTimeout(function () { button.textContent = original; }, 1500);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(value).then(done);
+      } else {
+        input.select();
+        document.execCommand('copy');
+        done();
+      }
+    });
+  });
 })();

@@ -11,6 +11,8 @@ Built with Flask and a single JSON data file — no database server to install.
 - Book up to 10 seats per order with server-side availability checks and seat holds
 - Apply percentage or fixed-amount coupons (validated server-side)
 - Pay through the live CFB gateway, or through the built-in CFB Sandbox checkout for testing
+- Scan-to-pay QR screen for live gateway payments, with automatic status polling
+- Automatic invoice/bill after every verified payment, with QR verification, print view and A4/A5/58 mm/80 mm PDF
 - Ticket page with booking ID and verification code; print or download
 - Paid tickets are confirmed automatically, so the verification code is immediately usable at the gate
 - Stay signed in across browser restarts (30 days, one year with "remember me") until you log out
@@ -26,7 +28,9 @@ Built with Flask and a single JSON data file — no database server to install.
 - Coupon management with usage limits
 - User management (block/unblock, delete only when no bookings exist)
 - Contact inbox with handled/new states
-- CFB gateway configuration (token is write-only and never echoed back)
+- Business, billing and CFB settings in one admin page (name, address, phone, email, tax ID, tax rate, bill prefix/footer)
+- CFB gateway configuration (token is write-only and never echoed back), optional webhook signing secret
+- All bills list, plus the same bill view/PDF as customers
 
 ## Tech stack
 
@@ -37,6 +41,24 @@ Built with Flask and a single JSON data file — no database server to install.
 
 ## Quick start
 
+### One command (recommended)
+
+```bash
+./start.sh
+```
+
+On Windows, double-click `start.bat` or run it from a terminal. The launcher:
+
+1. Finds Python 3.10+ (including Alpine Linux),
+2. creates `.venv` and installs `requirements.txt`,
+3. creates `.env` and generates a random `SECRET_KEY`,
+4. creates the data directories and initialises `db.json`,
+5. starts the app on `http://127.0.0.1:5000`.
+
+Re-running it keeps your database and `.env`. To stop, press `Ctrl+C`.
+
+### Manual
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
@@ -45,7 +67,14 @@ cp .env.example .env               # then set SECRET_KEY
 python app.py
 ```
 
-Open <http://127.0.0.1:5000>.
+### Docker
+
+```bash
+cp .env.example .env               # optional; Compose supplies defaults
+docker compose up --build
+```
+
+Open <http://127.0.0.1:5000>. The database lives in the `chaddinox-data` volume, so it survives rebuilds. To reset a demo, remove the volume with `docker compose down -v`.
 
 The first run creates `db.json`, seeds the sample catalogue and creates an administrator:
 
@@ -88,34 +117,41 @@ Copy `.env.example` to `.env`. Every value is optional; sensible defaults apply.
 | `FLASK_DEBUG` | `0` | Never enable in production. |
 | `PENDING_HOLD_MINUTES` | `30` | Unpaid bookings release their seats after this window. `0` disables expiry. |
 | `AUTO_CONFIRM_TICKETS` | `1` | Confirm paid tickets automatically so they can be scanned and used. Set to `0` for manual verification. |
-| `CFB_SANDBOX` | `1` if no token | Seed Sandbox mode on first run. Admin → CFB Settings overrides it at runtime. |
+| `CFB_SANDBOX` | `1` if no token | Seed Sandbox mode on first run. Admin → Business & CFB overrides it at runtime. |
 | `SESSION_LIFETIME_DAYS` | `30` | Days a normal session stays valid; the expiry slides on every request. |
 | `REMEMBER_LIFETIME_DAYS` | `365` | Days a "keep me signed in" session stays valid. |
 | `MAX_TICKETS_PER_BOOKING` | `10` | Upper limit per order. |
 | `ALLOW_DEMO_PAYMENTS` | `1` | Allows the simulated payment button when no CFB token is configured. Set `0` in production. |
-| `CFB_TOKEN` / `CFB_BASE_URL` | empty / `https://cfb.com` | Initial gateway settings for a fresh database (also editable in Admin → CFB Settings). |
+| `CFB_TOKEN` / `CFB_BASE_URL` | empty / `https://cfb.com` | Initial gateway settings for a fresh database (also editable in Admin → Business & CFB). |
+| `CFB_WEBHOOK_SECRET` | empty | Optional HMAC secret for `X-CFB-Signature` callbacks. Callbacks are still verified with `/api/pay/verify` when unset. |
+| `BUSINESS_NAME` / `BUSINESS_ADDRESS` / `BUSINESS_PHONE` / `BUSINESS_EMAIL` / `BUSINESS_TAX_ID` | `Chaddinox Cinema` / empty | Printed on every bill. Also editable in the admin UI. |
+| `TAX_RATE` | `0` | Tax percentage included in ticket prices. `0` hides the tax line. |
+| `BILL_PREFIX` / `BILL_FOOTER` | `INV` / thank-you text | Bill number prefix and receipt footer. |
+| `DATABASE_PATH` | `db.json` | JSON data file. Docker uses `/data/db.json`. |
 | `ADMIN_USERNAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin` / `admin@chaddinox.com` / `Admin@1234` | First-run administrator. |
 | `SEED_DEMO_DATA` | `1` | Seeds the sample catalogue when the database has no movies. |
 | `TRUST_PROXY_HEADERS` | `0` | Trust `X-Forwarded-For` / `X-Forwarded-Proto` behind a reverse proxy (client IP and HTTPS detection). |
 
 ## Payments
 
-Admins choose the payment mode in **Admin → CFB Settings**:
+Admins choose the payment mode in **Admin → Business & CFB**:
 
 | Mode | What happens |
 | --- | --- |
 | **CFB Sandbox** | The app opens its own checkout page (`/pay/<booking>/cfb`). Any valid test card works — use `4242 4242 4242 4242`, a future expiry and any 3-digit CVC. The ticket is confirmed immediately and no money is charged. |
-| **Live CFB Gateway** | The app calls `GET <base>/api/pay/initiate`, redirects the customer to the returned payment page, then verifies with `GET <base>/api/pay/verify` before confirming the ticket. Requires a reachable base URL and a valid token. |
+| **Live CFB Gateway** | The app calls `GET <base>/api/pay/initiate`, stores the returned payment URL, and shows a QR code plus a copy/open button. The customer can also pay on the provider page. The app verifies with `GET <base>/api/pay/verify` before confirming the ticket. Requires a reachable base URL and a valid token. |
+
+The QR screen polls `/pay/<booking>/status` every few seconds. The callback URL is `GET/POST /payment/done?status=success&session_key=...&txn=...`. Every callback verifies the provider response, the session key and the exact amount before marking the booking paid. A mismatch is rejected and logged; no ticket or bill is issued. A callback can be retried safely: the bill is created exactly once per booking.
 
 The default is Sandbox when no token is configured. When you save Live mode the app probes the base URL and warns you if it returns an error, so an expired tunnel or Replit URL is obvious immediately. If a live payment attempt cannot reach the gateway and `ALLOW_DEMO_PAYMENTS=1`, the app opens the sandbox checkout automatically instead of leaving the booking pending. A successful payment confirms the ticket automatically; staff then scan the code in **Admin → Verify Ticket** and mark it used at the entrance.
 
 ## Data storage and admin settings
 
-Admin changes (CFB URL, token, payment mode, movies, coupons, users) are saved in `db.json`. The file is intentionally in `.gitignore` because it contains customer data, and `.env`/`.secret_key` are ignored because they contain secrets. Keep `db.json` on a persistent disk (or set `DATABASE_PATH`) so settings survive a redeploy. To seed payment settings on a fresh clone, copy `.env.example` to `.env` and set `CFB_BASE_URL`, `CFB_TOKEN` and `CFB_SANDBOX`.
+Admin changes (business details, tax, bill prefix/footer, CFB URL, token, payment mode, movies, coupons, users) are saved in `db.json`. Bills are stored in the same file, one per paid booking. The file is intentionally in `.gitignore` because it contains customer data, and `.env`/`.secret_key` are ignored because they contain secrets. Keep `db.json` on a persistent disk (or set `DATABASE_PATH`) so settings survive a redeploy. To seed payment settings on a fresh clone, copy `.env.example` to `.env` and set `CFB_BASE_URL`, `CFB_TOKEN` and `CFB_SANDBOX`.
 
 ## Data storage
 
-`db.json` holds users, movies, bookings, coupons, messages and gateway settings. Writes are atomic (temp file + `os.replace`) and guarded by an inter-process lock, so concurrent requests cannot corrupt the file or oversell seats.
+`db.json` holds users, movies, bookings, bills, coupons, messages and business/gateway settings. Writes are atomic (temp file + `os.replace`) and guarded by an inter-process lock, so concurrent requests cannot corrupt the file or oversell seats.
 
 - A corrupt file is copied to `db.json.corrupt-<timestamp>` and the request fails loudly instead of silently wiping data.
 - `db.json.lock` is a runtime lock file and is ignored by Git.
@@ -132,7 +168,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The suite covers public pages, CSRF enforcement, signup/login/logout, safe redirects, the full booking → payment → ticket → cancellation flow, oversell and duplicate-submission protection, coupon validation, ownership checks, admin authorization, movie CRUD guards, verification transitions, expired seat holds, fail-closed payment verification, the contact inbox and upload validation. Tests use an isolated temporary database.
+The suite covers public pages, CSRF enforcement, signup/login/logout, safe redirects, the full booking → payment → ticket → cancellation flow, oversell and duplicate-submission protection, coupon validation, ownership checks, admin authorization, movie CRUD guards, verification transitions, expired seat holds, fail-closed payment verification, the contact inbox and upload validation. `tests/test_payments.py` starts a real local CFB-compatible HTTP server and exercises QR generation, status polling, amount-mismatch rejection, callback idempotency, bill creation, PDF output and public bill verification. Tests use an isolated temporary database.
 
 ## Production deployment
 
@@ -150,16 +186,20 @@ gunicorn --bind 0.0.0.0:5000 --workers 2 --access-logfile - wsgi:app
 Docker:
 
 ```bash
-docker build -t chaddinox .
-docker run -p 5000:5000 --env-file .env \
-  -e DATABASE_PATH=/data/db.json -v chaddinox-data:/data chaddinox
+docker compose up --build -d
+docker compose logs -f
 ```
+
+The image is Debian slim based, so the pinned dependencies install from prebuilt wheels. The container runs as a non-root user, stores data in `/data`, and has a `/healthz` healthcheck.
 
 ## Project structure
 
 ```
-app.py                 Application factory, routes, storage and security helpers
+app.py                 Application factory, routes, storage, billing, QR and PDF helpers
 wsgi.py                WSGI entry point
+start.sh / start.bat   One-command launchers (POSIX / Windows)
+Dockerfile             Slim Python image with gunicorn and healthcheck
+docker-compose.yml     One-service Compose stack with a persistent data volume
 db.json                Runtime data file (created on first start; not committed)
 templates/             Jinja templates (public, auth, admin, errors)
 static/css/style.css   Design system and responsive layout
@@ -185,7 +225,7 @@ tests/                 Pytest suite
 
 ### Confirm you are running the current build
 
-Open `/healthz`. A current build returns `"version": "2.5.0"` together with the session and ticket settings. The footer also shows `v2.5.0`. If `/healthz` is missing or the version is older, an old process is still running: stop it and start the app again.
+Open `/healthz`. A current build returns `"version": "2.6.0"` together with the session and ticket settings. The footer also shows `v2.6.0`. If `/healthz` is missing or the version is older, an old process is still running: stop it and start the app again.
 
 ### "400 session expired" on login or admin forms
 
@@ -211,7 +251,7 @@ If it still happens:
 
 ### The CFB payment page does not open
 
-Check **Admin → CFB Settings**. If the mode is Live, the saved base URL must be reachable; an expired Replit/tunnel URL returns 404 and the app shows a warning when you save it. With `ALLOW_DEMO_PAYMENTS=1` an unreachable gateway falls back to the sandbox checkout automatically, so the booking can still be paid and confirmed. Switch to **CFB Sandbox** to always use the built-in checkout, or paste a live gateway URL and token.
+Check **Admin → Business & CFB**. If the mode is Live, the saved base URL must be reachable; an expired Replit/tunnel URL returns 404 and the app shows a warning when you save it. With `ALLOW_DEMO_PAYMENTS=1` an unreachable gateway falls back to the sandbox checkout automatically, so the booking can still be paid and confirmed. Switch to **CFB Sandbox** to always use the built-in checkout, or paste a live gateway URL and token.
 
 ### "Your Browser Blocked the Login Cookie"
 

@@ -1,0 +1,38 @@
+services:
+  chaddinox:
+    build: .
+    image: chaddinox:local
+    ports:
+      - "5000:5000"
+    environment:
+      DATABASE_PATH: /data/db.json
+      HOST: 0.0.0.0
+      PORT: 5000
+      SECRET_KEY: ${SECRET_KEY:-}
+      ALLOW_DEMO_PAYMENTS: ${ALLOW_DEMO_PAYMENTS:-1}
+      CFB_BASE_URL: ${CFB_BASE_URL:-https://cfb.com}
+      CFB_TOKEN: ${CFB_TOKEN:-}
+      CFB_SANDBOX: ${CFB_SANDBOX:-1}
+      BUSINESS_NAME: ${BUSINESS_NAME:-Chaddinox Cinema}
+      BUSINESS_ADDRESS: ${BUSINESS_ADDRESS:-}
+      BUSINESS_PHONE: ${BUSINESS_PHONE:-}
+      BUSINESS_EMAIL: ${BUSINESS_EMAIL:-}
+      BUSINESS_TAX_ID: ${BUSINESS_TAX_ID:-}
+      TAX_RATE: ${TAX_RATE:-0}
+      BILL_PREFIX: ${BILL_PREFIX:-INV}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@chaddinox.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@1234}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-1}
+    volumes:
+      - chaddinox-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  chaddinox-data:

@@ -33,6 +33,7 @@
       {% else %}
         <li><a href="{{ url_for('dashboard') }}" {% if request.endpoint=='dashboard' %}class="active" aria-current="page"{% endif %}>Dashboard</a></li>
         <li><a href="{{ url_for('my_tickets') }}" {% if request.endpoint=='my_tickets' %}class="active" aria-current="page"{% endif %}>My Tickets</a></li>
+        <li><a href="{{ url_for('bills_list') }}" {% if request.endpoint=='bills_list' %}class="active" aria-current="page"{% endif %}>Bills</a></li>
         <li><a href="{{ url_for('profile') }}" {% if request.endpoint=='profile' %}class="active" aria-current="page"{% endif %}>Profile</a></li>
       {% endif %}
       <li>

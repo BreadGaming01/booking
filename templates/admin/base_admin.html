@@ -66,6 +66,9 @@
       <a href="{{ url_for('admin_verify_ticket') }}" class="{% if request.endpoint=='admin_verify_ticket' %}active{% endif %}">
         <span class="icon">✅</span> Verify Ticket
       </a>
+      <a href="{{ url_for('admin_bills') }}" class="{% if request.endpoint=='admin_bills' %}active{% endif %}">
+        <span class="icon">🧾</span> Bills
+      </a>
       <a href="{{ url_for('admin_coupons') }}" class="{% if 'coupon' in (request.endpoint or '') %}active{% endif %}">
         <span class="icon">🏷</span> Coupons
       </a>
@@ -84,7 +87,7 @@
     <div class="sidebar-section">
       <div class="sidebar-label">Config</div>
       <a href="{{ url_for('admin_settings') }}" class="{% if request.endpoint=='admin_settings' %}active{% endif %}">
-        <span class="icon">⚙️</span> CFB Settings
+        <span class="icon">⚙️</span> Business &amp; CFB
       </a>
     </div>
 

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ 'All Bills' if admin_view else 'My Bills' }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="hero-badge">🧾 Billing</div>
+    <h1 class="page-title">{{ 'All Bills' if admin_view else 'My Bills' }}</h1>
+    <p class="muted-small">Every bill is issued only after a verified payment.</p>
+  </div>
+</div>
+
+{% if bills %}
+<div class="bills-shell">
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Bill No</th>
+        <th>Date</th>
+        <th>Customer</th>
+        <th>Booking</th>
+        <th>Amount</th>
+        <th>Status</th>
+        <th class="no-print">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for bill in bills %}
+      <tr>
+        <td data-label="Bill No"><strong>{{ bill.bill_number }}</strong></td>
+        <td data-label="Date">{{ bill.paid_at[:10] if bill.paid_at else bill.created_at[:10] }}</td>
+        <td data-label="Customer">{{ bill.customer_name }}</td>
+        <td data-label="Booking">{{ bill.booking_code }}</td>
+        <td data-label="Amount"><strong>{{ "%.2f"|format(bill.total_amount) }} {{ bill.currency }}</strong></td>
+        <td data-label="Status"><span class="badge badge-green">Paid</span></td>
+        <td class="no-print">
+          <a class="btn btn-ghost btn-sm" href="{{ url_for('bill_view', bill_number=bill.bill_number) }}">View</a>
+          <a class="btn btn-ghost btn-sm" href="{{ url_for('bill_pdf', bill_number=bill.bill_number) }}">PDF</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+</div>
+{% else %}
+<div class="bills-shell">
+<div class="empty-state">
+  <div class="empty-icon">🧾</div>
+  <h3>No bills yet</h3>
+  <p>Bills appear here automatically after a payment is verified.</p>
+  <a class="btn btn-primary" href="{{ url_for('home') }}">Browse movies</a>
+</div>
+</div>
+{% endif %}
+{% endblock %}

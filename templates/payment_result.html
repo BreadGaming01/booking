@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Payment result{% endblock %}
+{% block content %}
+<div class="auth-page">
+  <div class="auth-card" style="max-width:560px;">
+    {% if status == 'paid' %}
+      <div class="hero-badge" style="margin-bottom:0.75rem;">✓ Payment verified</div>
+      <h1 class="auth-title">Your ticket is confirmed</h1>
+      <p class="auth-subtitle">Booking {{ booking.booking_id }} · {{ "%.2f"|format(booking.total_amount) }} BRAD</p>
+      {% if bill %}
+        <div class="notice notice-success">
+          <span class="notice-icon">🧾</span>
+          <div>
+            <div class="notice-title">Bill {{ bill.bill_number }}</div>
+            <div class="notice-text">Log in to view, print or download your bill.</div>
+          </div>
+        </div>
+      {% endif %}
+      <a class="btn btn-primary w-100" href="{{ url_for('login', next=url_for('bill_view', bill_number=bill.bill_number)) if bill else url_for('login') }}">Log in to view your bill</a>
+    {% else %}
+      <div class="hero-badge" style="margin-bottom:0.75rem;">Payment {{ status }}</div>
+      <h1 class="auth-title">Payment was not completed</h1>
+      <p class="auth-subtitle">Booking {{ booking.booking_id }} is still unpaid. You can retry from My Tickets.</p>
+      <a class="btn btn-primary w-100" href="{{ url_for('login', next=url_for('pay_page', booking_id=booking.booking_id)) }}">Log in to retry</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

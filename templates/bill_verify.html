@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Bill verification — {{ bill.bill_number }}{% endblock %}
+{% block content %}
+<div class="auth-page">
+  <div class="auth-card" style="max-width:520px;">
+    <div class="hero-badge" style="margin-bottom:0.75rem;">✓ Verified bill</div>
+    <h1 class="auth-title">{{ bill.business.name }}</h1>
+    <p class="auth-subtitle">Bill {{ bill.bill_number }}</p>
+    <div class="summary-card">
+      <div class="summary-row"><span>Status</span><strong class="text-success">PAID</strong></div>
+      <div class="summary-row"><span>Amount</span><strong>{{ "%.2f"|format(bill.total_amount) }} {{ bill.currency }}</strong></div>
+      <div class="summary-row"><span>Paid at</span><strong>{{ bill.paid_at }}</strong></div>
+      <div class="summary-row"><span>Booking</span><strong>{{ bill.booking_code }}</strong></div>
+      <div class="summary-row"><span>Transaction</span><strong>{{ bill.txn or bill.ref or '—' }}</strong></div>
+    </div>
+    <p class="muted-small">This page confirms that the bill exists in the cinema's records and was issued after a verified payment. It does not display customer contact details.</p>
+    <a class="btn btn-ghost w-100" href="{{ url_for('home') }}">Chaddinox home</a>
+  </div>
+</div>
+{% endblock %}

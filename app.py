@@ -6,6 +6,9 @@ atomic writes. All timestamps are stored as ``YYYY-MM-DD HH:MM:SS`` strings.
 from __future__ import annotations
 
 import fcntl
+import hashlib
+import hmac
+import io
 import json
 import logging
 import os
@@ -21,9 +24,13 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import urljoin, urlparse
 
+import qrcode
+import qrcode.image.svg
 import requests
+from fpdf import FPDF
 from flask import (
     Flask,
+    Response,
     current_app,
     abort,
     flash,
@@ -32,6 +39,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_file,
     send_from_directory,
     session,
     url_for,
@@ -41,7 +49,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.6.0"
 SECRET_KEY_FILE = os.path.join(BASE_DIR, ".secret_key")
 
 
@@ -135,6 +143,13 @@ def _env_flag(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _env_float(name: str, default: float = 0.0) -> float:
+    try:
+        return float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
 def empty_db() -> dict:
     return {
         "users": [],
@@ -148,14 +163,28 @@ def empty_db() -> dict:
             "cfb_sandbox": _env_flag(
                 "CFB_SANDBOX", not bool(os.environ.get("CFB_TOKEN", ""))
             ),
+            "cfb_webhook_secret": os.environ.get("CFB_WEBHOOK_SECRET", ""),
+            "business_name": os.environ.get("BUSINESS_NAME", "Chaddinox Cinema"),
+            "business_address": os.environ.get("BUSINESS_ADDRESS", ""),
+            "business_phone": os.environ.get("BUSINESS_PHONE", ""),
+            "business_email": os.environ.get("BUSINESS_EMAIL", ""),
+            "business_tax_id": os.environ.get("BUSINESS_TAX_ID", ""),
+            "tax_rate": _env_float("TAX_RATE", 0.0),
+            "bill_prefix": os.environ.get("BILL_PREFIX", "INV"),
+            "bill_footer": os.environ.get(
+                "BILL_FOOTER", "Thank you for choosing Chaddinox."
+            ),
+            "invoice_counter": 0,
+            "currency": "BRAD",
         },
+        "bills": [],
     }
 
 
 def _normalise_db(data: dict) -> dict:
     if not isinstance(data, dict):
         raise StorageError("Database root must be an object.")
-    for key in ("users", "movies", "bookings", "coupons", "messages"):
+    for key in ("users", "movies", "bookings", "coupons", "messages", "bills"):
         if not isinstance(data.get(key), list):
             data[key] = []
     if not isinstance(data.get("settings"), dict):
@@ -166,6 +195,19 @@ def _normalise_db(data: dict) -> dict:
         "cfb_sandbox",
         _env_flag("CFB_SANDBOX", not bool(data["settings"].get("cfb_token"))),
     )
+    data["settings"].setdefault("cfb_webhook_secret", os.environ.get("CFB_WEBHOOK_SECRET", ""))
+    data["settings"].setdefault("business_name", os.environ.get("BUSINESS_NAME", "Chaddinox Cinema"))
+    data["settings"].setdefault("business_address", os.environ.get("BUSINESS_ADDRESS", ""))
+    data["settings"].setdefault("business_phone", os.environ.get("BUSINESS_PHONE", ""))
+    data["settings"].setdefault("business_email", os.environ.get("BUSINESS_EMAIL", ""))
+    data["settings"].setdefault("business_tax_id", os.environ.get("BUSINESS_TAX_ID", ""))
+    data["settings"].setdefault("tax_rate", _env_float("TAX_RATE", 0.0))
+    data["settings"].setdefault("bill_prefix", os.environ.get("BILL_PREFIX", "INV"))
+    data["settings"].setdefault(
+        "bill_footer", os.environ.get("BILL_FOOTER", "Thank you for choosing Chaddinox.")
+    )
+    data["settings"].setdefault("invoice_counter", 0)
+    data["settings"].setdefault("currency", "BRAD")
     return data
 
 
@@ -951,6 +993,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         csrf_token=csrf_token,
         csp_nonce=csp_nonce,
         now=datetime.now,
+        app_version=APP_VERSION,
     )
 
     @app.template_filter("brad")
@@ -1207,35 +1250,268 @@ def _cfb_base(settings: dict) -> str:
     return base
 
 
-def cfb_initiate_payment(settings: dict, amount: float, session_key: str) -> str:
+def cfb_initiate_payment(settings: dict, amount: float, session_key: str) -> dict:
     base = _cfb_base(settings)
     response = requests.get(
         f"{base}/api/pay/initiate",
         params={
             "token": settings.get("cfb_token", ""),
-            "requiredamount": amount,
+            "requiredamount": f"{float(amount):.2f}",
             "session_key": session_key,
             "final_url": url_for("payment_done", _external=True),
         },
-        timeout=10,
+        timeout=15,
     )
     response.raise_for_status()
     payload = response.json()
-    payment_url = payload.get("payment_url")
+    if not isinstance(payload, dict):
+        raise ValueError("CFB returned an invalid payment response.")
+    payment_url = payload.get("payment_url") or payload.get("url")
     if not isinstance(payment_url, str) or not is_http_url(payment_url):
-        raise ValueError("CFB did not return a payment URL.")
-    return payment_url
+        raise ValueError("CFB did not return a valid payment URL.")
+    return {"payment_url": payment_url, "raw": payload}
 
 
-def cfb_verify_payment(settings: dict, session_key: str) -> bool:
+def cfb_verify_payment(settings: dict, session_key: str, txn: str | None = None) -> dict:
     base = _cfb_base(settings)
-    response = requests.get(
-        f"{base}/api/pay/verify",
-        params={"token": settings.get("cfb_token", ""), "session_key": session_key},
-        timeout=10,
-    )
+    params = {"token": settings.get("cfb_token", ""), "session_key": session_key}
+    if txn:
+        params["txn"] = txn
+    response = requests.get(f"{base}/api/pay/verify", params=params, timeout=15)
     response.raise_for_status()
-    return response.json().get("status") == "paid"
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise ValueError("CFB returned an invalid verification response.")
+    return payload
+
+
+def verify_cfb_result(booking: dict, result: dict) -> tuple[bool, str]:
+    """Validate a CFB verify response against the stored booking."""
+    if result.get("status") != "paid":
+        return False, f"provider status is {result.get('status')!r}"
+    returned_key = str(result.get("session_key") or "").strip()
+    if returned_key != str(booking.get("payment_session_key") or ""):
+        return False, "session key does not match"
+    try:
+        paid_amount = round(float(result.get("amount")), 2)
+        expected = round(float(booking.get("total_amount") or 0), 2)
+    except (TypeError, ValueError):
+        return False, "invalid amount in provider response"
+    if abs(paid_amount - expected) > 0.01:
+        return False, f"amount mismatch ({paid_amount} != {expected})"
+    return True, ""
+
+
+def verify_cfb_signature(raw_body: bytes) -> bool:
+    """Validate an optional HMAC webhook signature; CFB callbacks also use verify."""
+    secret = (db_settings().get("cfb_webhook_secret") or "").strip()
+    if not secret:
+        return True
+    supplied = (request.headers.get("X-CFB-Signature") or "").strip()
+    if not supplied:
+        return False
+    expected = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, supplied)
+
+
+def make_qr_svg(data: str) -> bytes:
+    image = qrcode.make(
+        data,
+        image_factory=qrcode.image.svg.SvgPathImage,
+        box_size=10,
+        border=4,
+    )
+    buffer = io.BytesIO()
+    image.save(buffer)
+    return buffer.getvalue()
+
+
+def ensure_bill_for_booking(booking_id: int) -> dict | None:
+    """Create exactly one bill for a paid booking, or return the existing one."""
+    with get_store().transaction() as data:
+        booking = next((b for b in data["bookings"] if b.get("id") == booking_id), None)
+        if not booking or booking.get("payment_status") != "paid":
+            return None
+        for bill in data["bills"]:
+            if bill.get("booking_id") == booking["id"]:
+                return dict(bill)
+
+        settings = data["settings"]
+        movie = next(
+            (m for m in data["movies"] if m.get("id") == booking.get("movie_id")), {}
+        )
+        prefix = re.sub(r"[^A-Z0-9-]", "", (settings.get("bill_prefix") or "INV").upper())[:10] or "INV"
+        counter = int(settings.get("invoice_counter", 0) or 0)
+        existing_numbers = {b.get("bill_number") for b in data["bills"]}
+        while True:
+            counter += 1
+            bill_number = f"{prefix}-{datetime.now().year}-{counter:06d}"
+            if bill_number not in existing_numbers:
+                break
+        settings["invoice_counter"] = counter
+
+        total = round(float(booking.get("total_amount") or 0), 2)
+        subtotal = round(float(booking.get("subtotal") or total), 2)
+        discount = round(float(booking.get("discount_amount") or 0), 2)
+        rate = max(0.0, float(settings.get("tax_rate") or 0))
+        tax_amount = round(total * rate / (100 + rate), 2) if rate else 0.0
+        taxable = round(total - tax_amount, 2)
+        quantity = int(booking.get("quantity") or 1)
+        unit_price = round(subtotal / quantity, 2) if quantity else subtotal
+
+        bill = {
+            "bill_number": bill_number,
+            "bill_token": secrets.token_urlsafe(24),
+            "booking_id": booking["id"],
+            "booking_code": booking.get("booking_id"),
+            "user_id": booking.get("user_id"),
+            "customer_name": booking.get("customer_name"),
+            "customer_contact": booking.get("contact_number"),
+            "movie_title": movie.get("title", "Cinema tickets"),
+            "items": [
+                {
+                    "description": f"{movie.get('title', 'Cinema tickets')} — admission",
+                    "quantity": quantity,
+                    "unit_price": unit_price,
+                    "line_total": subtotal,
+                }
+            ],
+            "subtotal": subtotal,
+            "discount_amount": discount,
+            "coupon_code": booking.get("coupon_code", ""),
+            "tax_rate": rate,
+            "tax_amount": tax_amount,
+            "taxable_amount": taxable,
+            "total_amount": total,
+            "currency": settings.get("currency", "BRAD"),
+            "payment_method": booking.get("payment_method") or "CFB",
+            "payment_status": "paid",
+            "txn": booking.get("payment_txn", ""),
+            "ref": booking.get("payment_ref", ""),
+            "paid_at": booking.get("payment_paid_at") or booking.get("booking_time"),
+            "business": {
+                "name": settings.get("business_name", "Chaddinox Cinema"),
+                "address": settings.get("business_address", ""),
+                "phone": settings.get("business_phone", ""),
+                "email": settings.get("business_email", ""),
+                "tax_id": settings.get("business_tax_id", ""),
+            },
+            "footer": settings.get("bill_footer", "Thank you for choosing Chaddinox."),
+            "created_at": _now(),
+        }
+        bill["id"] = _next_id(data["bills"])
+        data["bills"].append(bill)
+        return dict(bill)
+
+
+def bill_pdf_bytes(bill: dict, paper: str = "a4", verify_url: str = "") -> bytes:
+    sizes = {
+        "a4": (210.0, 297.0),
+        "a5": (148.0, 210.0),
+        "58": (58.0, 200.0),
+        "80": (80.0, 200.0),
+    }
+    width, height = sizes.get(paper, sizes["a4"])
+    margin = 3.0 if paper in {"58", "80"} else 8.0
+    base_size = 7 if paper in {"58", "80"} else 9
+    pdf = FPDF(unit="mm", format=(width, height))
+    pdf.set_auto_page_break(auto=True, margin=margin)
+    pdf.add_page()
+    pdf.set_margins(margin, margin, margin)
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_draw_color(0, 0, 0)
+    pdf.set_fill_color(255, 255, 255)
+
+    def safe(value) -> str:
+        return str(value).encode("latin-1", "replace").decode("latin-1")
+
+    def text(value: str, size: int = base_size, height_mm: float = 4.2, align: str = "L") -> None:
+        pdf.set_font("Helvetica", "B", size)
+        pdf.multi_cell(
+            0,
+            height_mm,
+            safe(value),
+            border=0,
+            align=align,
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
+
+    def row(label: str, value: str, size: int | None = None) -> None:
+        size = size or base_size
+        pdf.set_font("Helvetica", "B", size)
+        pdf.cell(0, 4.4, safe(f"{label}: {value}"), border=0, new_x="LMARGIN", new_y="NEXT")
+
+    business = bill.get("business") or {}
+    text(business.get("name", "Chaddinox Cinema"), base_size + 4, 6, "C")
+    for key in ("address", "phone", "email", "tax_id"):
+        if business.get(key):
+            text(business[key], base_size - 1, 3.8, "C")
+    pdf.ln(1)
+    pdf.set_font("Helvetica", "B", base_size + 2)
+    pdf.cell(0, 5, "INVOICE", border=0, align="C", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(1)
+
+    row("Bill No", bill.get("bill_number", ""))
+    row("Date", str(bill.get("paid_at", ""))[:16])
+    row("Txn", bill.get("txn") or bill.get("ref") or "-")
+    row("Customer", bill.get("customer_name", ""))
+    if bill.get("customer_contact"):
+        row("Contact", bill["customer_contact"])
+    row("Booking", bill.get("booking_code", ""))
+    pdf.ln(1)
+
+    pdf.set_font("Helvetica", "B", base_size)
+    pdf.cell(0, 4, "-" * (34 if paper in {"58", "80"} else 64), border=0, new_x="LMARGIN", new_y="NEXT")
+    for item in bill.get("items", []):
+        text(item.get("description", ""), base_size, 3.8)
+        pdf.set_font("Helvetica", "B", base_size)
+        pdf.cell(
+            0,
+            3.8,
+            f"{item.get('quantity')} x {float(item.get('unit_price', 0)):.2f} = "
+            f"{float(item.get('line_total', 0)):.2f}",
+            border=0,
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
+    pdf.set_font("Helvetica", "B", base_size)
+    pdf.cell(0, 4, "-" * (34 if paper in {"58", "80"} else 64), border=0, new_x="LMARGIN", new_y="NEXT")
+
+    def total_row(label: str, value: str, size: int | None = None) -> None:
+        size = size or base_size
+        pdf.set_font("Helvetica", "B", size)
+        pdf.cell(width - (margin * 2) - 26, 4.4, safe(label), border=0, align="R")
+        pdf.cell(26, 4.4, safe(value), border=0, align="R", new_x="LMARGIN", new_y="NEXT")
+
+    currency = bill.get("currency", "BRAD")
+    total_row("Subtotal", f"{float(bill.get('subtotal', 0)):.2f} {currency}")
+    if float(bill.get("discount_amount") or 0) > 0:
+        total_row("Discount", f"-{float(bill['discount_amount']):.2f} {currency}")
+    if float(bill.get("tax_amount") or 0) > 0:
+        total_row(
+            f"Tax ({float(bill.get('tax_rate', 0)):.1f}% incl.)",
+            f"{float(bill['tax_amount']):.2f} {currency}",
+        )
+    total_row("TOTAL PAID", f"{float(bill.get('total_amount', 0)):.2f} {currency}", base_size + 1)
+    pdf.ln(1)
+    row("Payment", bill.get("payment_method", "CFB"))
+    row("Status", str(bill.get("payment_status", "paid")).upper())
+    if verify_url:
+        qr_size = 20.0 if paper in {"58", "80"} else 26.0
+        qr = qrcode.make(verify_url).get_image().convert("RGB")
+        qr_buffer = io.BytesIO()
+        qr.save(qr_buffer, format="PNG")
+        qr_buffer.seek(0)
+        pdf.ln(2)
+        pdf.image(qr_buffer, x=(width - qr_size) / 2, w=qr_size)
+        pdf.ln(1)
+        text("Scan to verify this paid bill.", base_size - 1, 3.4, "C")
+        text(verify_url, max(base_size - 2, 5), 3.0, "C")
+        pdf.ln(1)
+    pdf.ln(2)
+    text(bill.get("footer", "Thank you for choosing Chaddinox."), base_size - 1, 3.8, "C")
+    return bytes(pdf.output())
 
 
 def register_user_routes(app: Flask) -> None:
@@ -1415,20 +1691,30 @@ def register_user_routes(app: Flask) -> None:
         session["last_booking_id"] = booking["booking_id"]
 
         if booking["payment_status"] == "paid":
-            flash("🎉 Booking confirmed! Your ticket is ready.", "success")
+            ensure_bill_for_booking(booking["id"])
+            flash("🎉 Booking confirmed! Your ticket and bill are ready.", "success")
             return redirect(url_for("ticket_confirmation", booking_id=booking["booking_id"]))
 
         settings = db_settings()
-        if settings.get("cfb_token"):
+        if settings.get("cfb_token") and not settings.get(
+            "cfb_sandbox", not settings.get("cfb_token")
+        ):
             try:
-                payment_url = cfb_initiate_payment(
+                result = cfb_initiate_payment(
                     settings, booking["total_amount"], booking["payment_session_key"]
                 )
             except (requests.RequestException, ValueError) as exc:
                 app.logger.warning("CFB initiate failed for %s: %s", booking["booking_id"], exc)
                 flash("We could not reach the payment provider. Please try paying again.", "warning")
                 return redirect(url_for("pay_page", booking_id=booking["booking_id"]))
-            return redirect(payment_url)
+            db_update(
+                "bookings",
+                booking["id"],
+                payment_url=result["payment_url"],
+                payment_requested_at=_now(),
+                payment_provider="cfb",
+            )
+            return redirect(url_for("payment_qr", booking_id=booking["booking_id"]))
 
         return redirect(url_for("pay_page", booking_id=booking["booking_id"]))
 
@@ -1487,8 +1773,15 @@ def register_user_routes(app: Flask) -> None:
             flash("Payments are not configured yet. Ask an administrator to set up CFB.", "warning")
             return redirect(url_for("pay_page", booking_id=booking_id))
         try:
-            payment_url = cfb_initiate_payment(
+            result = cfb_initiate_payment(
                 settings, booking["total_amount"], booking["payment_session_key"]
+            )
+            db_update(
+                "bookings",
+                booking["id"],
+                payment_url=result["payment_url"],
+                payment_requested_at=_now(),
+                payment_provider="cfb",
             )
         except (requests.RequestException, ValueError) as exc:
             app.logger.warning(
@@ -1508,7 +1801,7 @@ def register_user_routes(app: Flask) -> None:
                 "danger",
             )
             return redirect(url_for("pay_page", booking_id=booking_id))
-        return redirect(payment_url)
+        return redirect(url_for("payment_qr", booking_id=booking_id))
 
     @app.route("/pay/<booking_id>/cfb", methods=["GET", "POST"])
     @login_required
@@ -1561,62 +1854,355 @@ def register_user_routes(app: Flask) -> None:
                     flash(message, "danger")
                 return render_template("pay_sandbox.html", **context), 400
 
+            db_update(
+                "bookings",
+                booking["id"],
+                payment_method="Sandbox",
+                payment_paid_at=_now(),
+                payment_txn=f"SANDBOX-{booking['booking_id']}",
+            )
             mark_booking_paid(booking["id"])
-            flash("Sandbox payment approved. Your ticket is confirmed. 🎟", "success")
+            bill = ensure_bill_for_booking(booking["id"])
+            flash("Sandbox payment approved. Your ticket and bill are ready.", "success")
+            if bill:
+                return redirect(url_for("bill_view", bill_number=bill["bill_number"]))
             return redirect(url_for("ticket_confirmation", booking_id=booking_id))
 
         return render_template("pay_sandbox.html", **context)
 
-    @app.get("/payment/done")
-    @login_required
+    @app.route("/payment/done", methods=["GET", "POST"])
     def payment_done():
-        status = request.args.get("status")
-        session_key = (request.args.get("session_key") or "").strip()
-        user = current_user()
+        payload = request.get_json(silent=True) or request.form or request.args
+        status = (payload.get("status") or "").strip().lower()
+        session_key = (payload.get("session_key") or "").strip()
+        txn = (payload.get("txn") or "").strip()
+        wants_json = (
+            request.is_json
+            or request.path.startswith("/api/")
+            or request.accept_mimetypes.best == "application/json"
+        )
+        if not verify_cfb_signature(request.get_data()):
+            app.logger.warning("CFB callback rejected: bad signature")
+            if wants_json:
+                return jsonify(status="error", message="invalid signature"), 400
+            abort(400)
+        if not session_key:
+            if wants_json:
+                return jsonify(status="error", message="missing session_key"), 400
+            abort(400)
 
         booking = next(
-            (
-                b for b in db_find("bookings", user_id=user["id"])
-                if b.get("payment_session_key") == session_key
-            ),
+            (b for b in db_all("bookings") if b.get("payment_session_key") == session_key),
             None,
         )
         if not booking:
-            flash("We could not match that payment to a booking.", "danger")
-            return redirect(url_for("my_tickets"))
+            app.logger.warning("CFB callback for unknown session %s", session_key)
+            if wants_json:
+                return jsonify(status="error", message="unknown session"), 404
+            abort(404)
+
         if booking.get("payment_status") == "paid":
-            return redirect(url_for("ticket_confirmation", booking_id=booking["booking_id"]))
+            bill = ensure_bill_for_booking(booking["id"])
+            if wants_json:
+                return jsonify(
+                    status="ok",
+                    already_paid=True,
+                    bill_number=bill["bill_number"] if bill else None,
+                )
+            if current_user() and current_user()["id"] == booking["user_id"]:
+                return redirect(
+                    url_for("bill_view", bill_number=bill["bill_number"])
+                    if bill
+                    else url_for("ticket_confirmation", booking_id=booking["booking_id"])
+                )
+            return render_template(
+                "payment_result.html",
+                booking=booking,
+                bill=bill,
+                status="paid",
+                verify_url=url_for("bill_verify", token=bill["bill_token"], _external=True)
+                if bill
+                else "",
+            )
+
+        if status != "success":
+            final_status = status if status in {"failed", "cancelled", "expired"} else "failed"
+            updates = {"payment_status": final_status, "payment_error": status or "unknown"}
+            if final_status in {"cancelled", "expired"}:
+                updates["verification_status"] = "cancelled"
+            db_update("bookings", booking["id"], **updates)
+            app.logger.info("CFB payment %s for %s", final_status, booking["booking_id"])
+            if wants_json:
+                return jsonify(status=final_status)
+            flash("Payment was not completed. You can try again from My Tickets.", "danger")
+            if current_user() and current_user()["id"] == booking["user_id"]:
+                return redirect(url_for("pay_page", booking_id=booking["booking_id"]))
+            return render_template("payment_result.html", booking=booking, bill=None, status=final_status)
 
         settings = db_settings()
-        if status != "success":
-            flash("Payment was not completed. You can try again from My Tickets.", "danger")
-            return redirect(url_for("pay_page", booking_id=booking["booking_id"]))
-
-        verified = False
         if settings.get("cfb_token"):
             try:
-                verified = cfb_verify_payment(settings, session_key)
+                result = cfb_verify_payment(settings, session_key, txn or None)
             except (requests.RequestException, ValueError) as exc:
                 app.logger.warning("CFB verify failed for %s: %s", booking["booking_id"], exc)
-                verified = False
+                if wants_json:
+                    return jsonify(status="error", message="verification unavailable"), 502
+                flash("We could not verify that payment yet. Please try again in a moment.", "warning")
+                return redirect(url_for("pay_page", booking_id=booking["booking_id"]))
+            ok, reason = verify_cfb_result(booking, result)
+            if not ok:
+                app.logger.warning(
+                    "CFB verification rejected for %s: %s (%s)",
+                    booking["booking_id"],
+                    reason,
+                    result,
+                )
+                if wants_json:
+                    return jsonify(status="error", message="verification failed"), 400
+                flash("We could not verify that payment. Please contact support with your booking ID.", "danger")
+                return redirect(url_for("pay_page", booking_id=booking["booking_id"]))
+            txn = result.get("txn") or txn
+            ref = result.get("ref")
+            paid_at = result.get("paid_at") or _now()
+            amount = result.get("amount", booking["total_amount"])
         elif app.config["ALLOW_DEMO_PAYMENTS"]:
-            verified = True
-
-        if not verified:
-            flash("We could not verify that payment. Please contact support with your booking ID.", "danger")
+            txn = txn or f"DEMO-{booking['booking_id']}"
+            ref = None
+            paid_at = _now()
+            amount = booking["total_amount"]
+        else:
+            if wants_json:
+                return jsonify(status="error", message="payments not configured"), 503
+            flash("Payments are not configured. Please contact the cinema.", "danger")
             return redirect(url_for("pay_page", booking_id=booking["booking_id"]))
 
+        db_update(
+            "bookings",
+            booking["id"],
+            payment_method="CFB",
+            payment_txn=txn,
+            payment_ref=ref,
+            payment_paid_at=paid_at,
+            payment_amount=amount,
+        )
         mark_booking_paid(booking["id"])
-        flash("Payment successful! Your ticket is confirmed. 🎟", "success")
-        return redirect(url_for("ticket_confirmation", booking_id=booking["booking_id"]))
+        bill = ensure_bill_for_booking(booking["id"])
+        app.logger.info(
+            "CFB payment verified for %s (txn %s, ref %s)", booking["booking_id"], txn, ref
+        )
+        if wants_json:
+            return jsonify(
+                status="ok",
+                paid=True,
+                bill_number=bill["bill_number"] if bill else None,
+            )
+        flash("Payment verified. Your ticket and bill are ready.", "success")
+        if current_user() and current_user()["id"] == booking["user_id"]:
+            if bill:
+                return redirect(url_for("bill_view", bill_number=bill["bill_number"]))
+            return redirect(url_for("ticket_confirmation", booking_id=booking["booking_id"]))
+        return render_template(
+            "payment_result.html",
+            booking=booking,
+            bill=bill,
+            status="paid",
+            verify_url=url_for("bill_verify", token=bill["bill_token"], _external=True) if bill else "",
+        )
+
+    @app.get("/pay/<booking_id>/qr")
+    @login_required
+    def payment_qr(booking_id: str):
+        booking = _owned_booking(booking_id)
+        if booking.get("user_id") != current_user()["id"]:
+            abort(403)
+        if booking.get("payment_status") == "paid":
+            bill = ensure_bill_for_booking(booking["id"])
+            if bill:
+                return redirect(url_for("bill_view", bill_number=bill["bill_number"]))
+            return redirect(url_for("ticket_confirmation", booking_id=booking_id))
+
+        settings = db_settings()
+        has_token = bool(settings.get("cfb_token"))
+        sandbox = bool(settings.get("cfb_sandbox", not has_token))
+        if sandbox and app.config["ALLOW_DEMO_PAYMENTS"]:
+            return redirect(url_for("cfb_checkout", booking_id=booking_id))
+        payment_url = booking.get("payment_url")
+        if not is_http_url(payment_url or "") and has_token:
+            try:
+                result = cfb_initiate_payment(
+                    settings, booking["total_amount"], booking["payment_session_key"]
+                )
+            except (requests.RequestException, ValueError) as exc:
+                app.logger.warning("CFB initiate failed for %s: %s", booking_id, exc)
+                flash("Could not create a payment link. Please try again.", "danger")
+                return redirect(url_for("pay_page", booking_id=booking_id))
+            payment_url = result["payment_url"]
+            db_update(
+                "bookings",
+                booking["id"],
+                payment_url=payment_url,
+                payment_requested_at=_now(),
+                payment_provider="cfb",
+            )
+        if not is_http_url(payment_url or ""):
+            flash("No payment link is available. Please start the payment again.", "warning")
+            return redirect(url_for("pay_page", booking_id=booking_id))
+        movie = db_find_one("movies", id=booking.get("movie_id")) or {}
+        return render_template(
+            "payment_qr.html",
+            booking={**booking, "title": movie.get("title", "")},
+            payment_url=payment_url,
+            sandbox=False,
+        )
+
+    @app.get("/pay/<booking_id>/qr.svg")
+    @login_required
+    def payment_qr_image(booking_id: str):
+        booking = _owned_booking(booking_id)
+        payment_url = booking.get("payment_url") or ""
+        if not is_http_url(payment_url):
+            abort(404)
+        return Response(
+            make_qr_svg(payment_url),
+            mimetype="image/svg+xml",
+            headers={"Cache-Control": "no-store, max-age=0"},
+        )
+
+    @app.get("/pay/<booking_id>/status")
+    @login_required
+    def payment_status(booking_id: str):
+        booking = _owned_booking(booking_id)
+        if booking.get("user_id") != current_user()["id"]:
+            abort(403)
+        if booking.get("payment_status") == "paid":
+            bill = ensure_bill_for_booking(booking["id"])
+            return jsonify(
+                status="paid",
+                redirect=url_for("bill_view", bill_number=bill["bill_number"])
+                if bill
+                else url_for("ticket_confirmation", booking_id=booking_id),
+            )
+        settings = db_settings()
+        if settings.get("cfb_token") and not settings.get("cfb_sandbox", False):
+            try:
+                result = cfb_verify_payment(
+                    settings, booking["payment_session_key"], booking.get("payment_txn") or None
+                )
+            except (requests.RequestException, ValueError) as exc:
+                app.logger.warning("CFB status check failed for %s: %s", booking_id, exc)
+                return jsonify(status=booking.get("payment_status", "pending"), error="verify_unavailable")
+            ok, reason = verify_cfb_result(booking, result)
+            if ok:
+                db_update(
+                    "bookings",
+                    booking["id"],
+                    payment_method="CFB",
+                    payment_txn=result.get("txn", ""),
+                    payment_ref=result.get("ref"),
+                    payment_paid_at=result.get("paid_at") or _now(),
+                    payment_amount=result.get("amount"),
+                )
+                mark_booking_paid(booking["id"])
+                bill = ensure_bill_for_booking(booking["id"])
+                return jsonify(
+                    status="paid",
+                    redirect=url_for("bill_view", bill_number=bill["bill_number"])
+                    if bill
+                    else url_for("ticket_confirmation", booking_id=booking_id),
+                )
+            if reason:
+                app.logger.info("CFB status %s for %s: %s", result.get("status"), booking_id, reason)
+            return jsonify(status=result.get("status", "pending"))
+        return jsonify(status=booking.get("payment_status", "pending"))
+
+    @app.get("/bills")
+    @login_required
+    def bills_list():
+        user = current_user()
+        bills = sorted(
+            db_find("bills", user_id=user["id"]),
+            key=lambda b: b.get("created_at", ""),
+            reverse=True,
+        )
+        return render_template("bills.html", bills=bills, admin_view=False)
+
+    @app.get("/admin/bills")
+    @admin_required
+    def admin_bills():
+        bills = sorted(db_all("bills"), key=lambda b: b.get("created_at", ""), reverse=True)
+        return render_template("admin/bills.html", bills=bills)
+
+    def _visible_bill(bill_number: str) -> dict:
+        bill = db_find_one("bills", bill_number=bill_number)
+        if not bill:
+            abort(404)
+        user = current_user()
+        if bill.get("user_id") != user["id"] and not user.get("is_admin"):
+            abort(404)
+        return bill
+
+    @app.get("/bill/<bill_number>")
+    @login_required
+    def bill_view(bill_number: str):
+        bill = _visible_bill(bill_number)
+        paper = request.args.get("paper", "a4")
+        if paper not in {"a4", "a5", "58", "80"}:
+            paper = "a4"
+        return render_template(
+            "bill.html",
+            bill=bill,
+            paper=paper,
+            verify_url=url_for("bill_verify", token=bill["bill_token"], _external=True),
+        )
+
+    @app.get("/bill/<bill_number>.pdf")
+    @login_required
+    def bill_pdf(bill_number: str):
+        bill = _visible_bill(bill_number)
+        paper = request.args.get("paper", "a4")
+        if paper not in {"a4", "a5", "58", "80"}:
+            paper = "a4"
+        data = bill_pdf_bytes(
+            bill,
+            paper,
+            url_for("bill_verify", token=bill["bill_token"], _external=True),
+        )
+        return send_file(
+            io.BytesIO(data),
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name=f"{bill_number}-{paper}.pdf",
+        )
+
+    @app.get("/bill/verify/<token>")
+    def bill_verify(token: str):
+        bill = next((b for b in db_all("bills") if b.get("bill_token") == token), None)
+        if not bill:
+            abort(404)
+        return render_template("bill_verify.html", bill=bill)
+
+    @app.get("/bill/verify/<token>/qr.svg")
+    def bill_verify_qr(token: str):
+        bill = next((b for b in db_all("bills") if b.get("bill_token") == token), None)
+        if not bill:
+            abort(404)
+        return Response(
+            make_qr_svg(url_for("bill_verify", token=token, _external=True)),
+            mimetype="image/svg+xml",
+            headers={"Cache-Control": "no-store, max-age=0"},
+        )
 
     @app.get("/ticket/<booking_id>")
     @login_required
     def ticket_confirmation(booking_id: str):
         booking = _owned_booking(booking_id)
         movie = db_find_one("movies", id=booking.get("movie_id")) or {}
+        bill = next(
+            (b for b in db_all("bills") if b.get("booking_id") == booking["id"]), None
+        )
         return render_template(
             "ticket_confirmation.html",
+            bill=bill,
             booking={
                 **booking,
                 "title": movie.get("title", "Deleted movie"),
@@ -2219,6 +2805,19 @@ def register_admin_routes(app: Flask) -> None:
             token = (request.form.get("cfb_token") or "").strip()
             clear_token = request.form.get("clear_token") == "on"
             mode = request.form.get("payment_mode", "sandbox")
+            business_name = (request.form.get("business_name") or "").strip()
+            business_address = (request.form.get("business_address") or "").strip()
+            business_phone = (request.form.get("business_phone") or "").strip()
+            business_email = (request.form.get("business_email") or "").strip()
+            business_tax_id = (request.form.get("business_tax_id") or "").strip()
+            bill_prefix = (request.form.get("bill_prefix") or "INV").strip().upper()
+            bill_footer = (request.form.get("bill_footer") or "").strip()
+            webhook_secret = (request.form.get("cfb_webhook_secret") or "").strip()
+            clear_webhook = request.form.get("clear_webhook_secret") == "on"
+            try:
+                tax_rate = float(request.form.get("tax_rate") or 0)
+            except ValueError:
+                tax_rate = -1
 
             errors = []
             if not is_http_url(base_url):
@@ -2228,23 +2827,59 @@ def register_admin_routes(app: Flask) -> None:
             has_token_after = bool(token) or (bool(settings.get("cfb_token")) and not clear_token)
             if mode == "gateway" and not has_token_after:
                 errors.append("A CFB token is required for live payments.")
+            if not 2 <= len(business_name) <= 80:
+                errors.append("Business name must be between 2 and 80 characters.")
+            if business_email and not EMAIL_RE.match(business_email):
+                errors.append("Business email is not valid.")
+            if business_phone and not PHONE_RE.match(business_phone):
+                errors.append("Business phone is not valid.")
+            if not 0 <= tax_rate <= 100:
+                errors.append("Tax rate must be between 0 and 100.")
+            if not re.fullmatch(r"[A-Z0-9-]{2,10}", bill_prefix):
+                errors.append("Bill prefix must be 2-10 letters, digits or hyphens.")
+            if len(bill_footer) > 200:
+                errors.append("Bill footer must be 200 characters or fewer.")
             if errors:
                 for message in errors:
                     flash(message, "danger")
                 return render_template(
                     "admin/settings.html",
                     settings={
+                        **settings,
                         "cfb_base_url": base_url,
                         "has_token": bool(settings.get("cfb_token")),
                         "payment_mode": mode,
+                        "business_name": business_name,
+                        "business_address": business_address,
+                        "business_phone": business_phone,
+                        "business_email": business_email,
+                        "business_tax_id": business_tax_id,
+                        "tax_rate": tax_rate,
+                        "bill_prefix": bill_prefix,
+                        "bill_footer": bill_footer,
                     },
                 ), 400
 
-            updates = {"cfb_base_url": base_url, "cfb_sandbox": mode == "sandbox"}
+            updates = {
+                "cfb_base_url": base_url,
+                "cfb_sandbox": mode == "sandbox",
+                "business_name": business_name,
+                "business_address": business_address,
+                "business_phone": business_phone,
+                "business_email": business_email,
+                "business_tax_id": business_tax_id,
+                "tax_rate": tax_rate,
+                "bill_prefix": bill_prefix,
+                "bill_footer": bill_footer,
+            }
             if clear_token:
                 updates["cfb_token"] = ""
             elif token:
                 updates["cfb_token"] = token
+            if clear_webhook:
+                updates["cfb_webhook_secret"] = ""
+            elif webhook_secret:
+                updates["cfb_webhook_secret"] = webhook_secret
             db_update_settings(**updates)
             flash("Settings saved successfully.", "success")
             if mode == "gateway":
@@ -2267,6 +2902,7 @@ def register_admin_routes(app: Flask) -> None:
         return render_template(
             "admin/settings.html",
             settings={
+                **settings,
                 "cfb_base_url": settings.get("cfb_base_url", "https://cfb.com"),
                 "has_token": has_token,
                 "payment_mode": "sandbox"
