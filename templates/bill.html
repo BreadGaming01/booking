@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Bill {{ bill.bill_number }}{% endblock %}
+{% block head %}
+{% if paper == 'a5' %}
+  {% set page_size = 'A5' %}{% set page_margin = '5mm' %}{% set receipt_width = '96mm' %}{% set receipt_padding = '3mm' %}
+{% elif paper == '58' %}
+  {% set page_size = '58mm auto' %}{% set page_margin = '2mm' %}{% set receipt_width = '54mm' %}{% set receipt_padding = '1.5mm' %}
+{% elif paper == '80' %}
+  {% set page_size = '80mm auto' %}{% set page_margin = '2mm' %}{% set receipt_width = '76mm' %}{% set receipt_padding = '2mm' %}
+{% else %}
+  {% set page_size = 'A4' %}{% set page_margin = '6mm' %}{% set receipt_width = '110mm' %}{% set receipt_padding = '4mm' %}
+{% endif %}
+<style>
+  .bill-shell { padding: 1.5rem; background: #141414; min-height: 70vh; }
+  .bill-toolbar { max-width: 110mm; margin: 0 auto 1rem; display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+  .bill-toolbar .form-group { margin: 0; }
+  .receipt {
+    width: {{ receipt_width }}; max-width: 100%; margin: 0 auto; background: #fff; color: #000;
+    border: 2px solid #000; padding: {{ receipt_padding }}; box-sizing: border-box;
+    overflow-wrap: anywhere;
+    font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+  }
+  .receipt, .receipt * { color: #000 !important; font-weight: 800 !important; }
+  .receipt table, .receipt thead, .receipt tbody, .receipt tr,
+  .receipt th, .receipt td { background: #fff !important; }
+  .receipt tbody td { border-bottom: none; }
+  .receipt h1, .receipt h2, .receipt p { margin: 0; }
+  .receipt .biz-name { font-size: 1.05rem; text-align: center; letter-spacing: .02em; }
+  .receipt .biz-line { font-size: .68rem; text-align: center; line-height: 1.35; }
+  .receipt .doc-title { font-size: .95rem; text-align: center; margin: .35rem 0; letter-spacing: .12em; }
+  .receipt .meta { width: 100%; font-size: .7rem; border-collapse: collapse; margin: .2rem 0; table-layout: fixed; }
+  .receipt .meta td { padding: 1px 0; vertical-align: top; box-sizing: border-box; }
+  .receipt .meta td:first-child { width: 32%; }
+  .receipt .meta td:last-child { width: 68%; text-align: right; overflow-wrap: anywhere; }
+  .receipt .rule { border-top: 1.5px solid #000; margin: .35rem 0; }
+  .receipt .items { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .68rem; }
+  .receipt .items th, .receipt .items td { border: 1px solid #000; padding: 1px 2px; text-align: left; overflow-wrap: anywhere; box-sizing: border-box; }
+  .receipt .items th:nth-child(1) { width: 40%; }
+  .receipt .items th:nth-child(2) { width: 14%; }
+  .receipt .items th:nth-child(3) { width: 22%; }
+  .receipt .items th:nth-child(4) { width: 24%; }
+  .receipt .items th { background: #fff; font-size: .6rem; letter-spacing: 0; white-space: normal; }
+  .receipt .items .num { text-align: right; }
+  .receipt .totals { width: 100%; border-collapse: collapse; font-size: .72rem; margin-top: .3rem; }
+  .receipt .totals td { padding: 1px 0; }
+  .receipt .totals td:last-child { text-align: right; white-space: nowrap; }
+  .receipt .totals .grand td { border-top: 2px solid #000; border-bottom: 2px solid #000; font-size: .82rem; padding: 3px 0; }
+  .receipt .verify { display: flex; gap: .4rem; align-items: center; margin-top: .4rem; flex-wrap: wrap; }
+  .receipt .verify img { width: 24mm; height: 24mm; border: 1px solid #000; background: #fff; flex: 0 0 auto; }
+  .receipt .verify-text { font-size: .58rem; line-height: 1.35; word-break: break-all; flex: 1 1 26mm; min-width: 0; }
+  .receipt-58 .meta { font-size: .64rem; }
+  .receipt-58 .items { font-size: .58rem; }
+  .receipt-58 .items th { font-size: .52rem; }
+  .receipt-58 .items th, .receipt-58 .items td { padding: 1px; }
+  .receipt-58 .verify { flex-direction: column; align-items: flex-start; }
+  .receipt-58 .verify img { width: 22mm; height: 22mm; }
+  .receipt-58 .verify-text { flex: 0 0 auto; }
+  .receipt .thanks { text-align: center; font-size: .7rem; margin-top: .45rem; }
+  @media print {
+    @page { size: {{ page_size }}; margin: {{ page_margin }}; }
+    html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+    .navbar, .site-footer, .footer, .flash-container, .bill-toolbar, .skip-link, .no-print { display: none !important; }
+    .bill-shell { background: #fff !important; padding: 0 !important; margin: 0 !important; min-height: 0 !important; }
+    .receipt {
+      position: static; margin: 0 auto !important;
+      width: {{ receipt_width }} !important; max-width: none !important;
+      box-shadow: none !important; page-break-inside: avoid;
+    }
+    .receipt, .receipt * { color: #000 !important; font-weight: 800 !important; }
+    .receipt .items th, .receipt .items td, .receipt .totals .grand td { border-color: #000 !important; }
+    .receipt .items th { background: #fff !important; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="bill-shell">
+  <div class="bill-toolbar no-print">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('bills_list') if not current_user().is_admin else url_for('admin_bills') }}">← All bills</a>
+    <form method="get" action="{{ url_for('bill_view', bill_number=bill.bill_number) }}" class="form-group">
+      <label class="form-label" for="paper">Paper size</label>
+      <select class="form-control" id="paper" name="paper">
+        <option value="a4" {% if paper == 'a4' %}selected{% endif %}>A4</option>
+        <option value="a5" {% if paper == 'a5' %}selected{% endif %}>A5</option>
+        <option value="58" {% if paper == '58' %}selected{% endif %}>58 mm receipt</option>
+        <option value="80" {% if paper == '80' %}selected{% endif %}>80 mm receipt</option>
+      </select>
+      <button class="btn btn-ghost btn-sm" type="submit">Apply</button>
+    </form>
+    <button class="btn btn-primary btn-sm" type="button" data-action="print">🖨 Print bill</button>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('bill_pdf', bill_number=bill.bill_number, paper=paper) }}">⬇ Download PDF</a>
+  </div>
+
+  <article class="receipt receipt-{{ paper }}" id="billReceipt">
+    <h1 class="biz-name">{{ bill.business.name }}</h1>
+    {% if bill.business.address %}<p class="biz-line">{{ bill.business.address }}</p>{% endif %}
+    {% if bill.business.phone %}<p class="biz-line">Tel: {{ bill.business.phone }}</p>{% endif %}
+    {% if bill.business.email %}<p class="biz-line">{{ bill.business.email }}</p>{% endif %}
+    {% if bill.business.tax_id %}<p class="biz-line">Tax ID: {{ bill.business.tax_id }}</p>{% endif %}
+    <div class="rule"></div>
+    <h2 class="doc-title">INVOICE</h2>
+    <table class="meta">
+      <tr><td>Bill No</td><td>{{ bill.bill_number }}</td></tr>
+      <tr><td>Date</td><td>{{ bill.paid_at }}</td></tr>
+      <tr><td>Booking</td><td>{{ bill.booking_code }}</td></tr>
+      <tr><td>Customer</td><td>{{ bill.customer_name }}</td></tr>
+      {% if bill.customer_contact %}<tr><td>Contact</td><td>{{ bill.customer_contact }}</td></tr>{% endif %}
+      <tr><td>Txn</td><td>{{ bill.txn or bill.ref or '—' }}</td></tr>
+    </table>
+    <div class="rule"></div>
+    <table class="items">
+      <thead>
+        <tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th></tr>
+      </thead>
+      <tbody>
+        {% for item in bill.get('items', []) %}
+        <tr>
+          <td>{{ item.description }}</td>
+          <td class="num">{{ item.quantity }}</td>
+          <td class="num">{{ "%.2f"|format(item.unit_price) }}</td>
+          <td class="num">{{ "%.2f"|format(item.line_total) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <table class="totals">
+      <tr><td>Subtotal</td><td>{{ "%.2f"|format(bill.subtotal) }} {{ bill.currency }}</td></tr>
+      {% if bill.discount_amount > 0 %}<tr><td>Discount{% if bill.coupon_code %} ({{ bill.coupon_code }}){% endif %}</td><td>− {{ "%.2f"|format(bill.discount_amount) }} {{ bill.currency }}</td></tr>{% endif %}
+      {% if bill.tax_amount > 0 %}<tr><td>Tax ({{ "%.1f"|format(bill.tax_rate) }}% included)</td><td>{{ "%.2f"|format(bill.tax_amount) }} {{ bill.currency }}</td></tr>{% endif %}
+      <tr class="grand"><td>TOTAL PAID</td><td>{{ "%.2f"|format(bill.total_amount) }} {{ bill.currency }}</td></tr>
+      <tr><td>Payment method</td><td>{{ bill.payment_method }}</td></tr>
+      <tr><td>Payment status</td><td>{{ bill.payment_status|upper }}</td></tr>
+    </table>
+    <div class="rule"></div>
+    <div class="verify">
+      <img src="{{ url_for('bill_verify_qr', token=bill.bill_token) }}" alt="Bill verification QR code">
+      <div class="verify-text">
+        Scan to verify this paid bill.<br>
+        {{ verify_url }}
+      </div>
+    </div>
+    <p class="thanks">{{ bill.footer }}</p>
+  </article>
+</div>
+{% endblock %}
+{% block footer %}{% endblock %}

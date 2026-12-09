@@ -4,7 +4,11 @@
 <div class="ticket-container">
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;">
     <a href="{{ url_for('my_tickets') }}" style="color:var(--gray);font-size:0.85rem;">← My Tickets</a>
-    <div style="display:flex;gap:0.5rem;">
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;justify-content:flex-end;">
+      {% if bill %}
+      <a href="{{ url_for('bill_view', bill_number=bill.bill_number) }}" class="btn btn-ghost btn-sm no-print">🧾 Bill</a>
+      <a href="{{ url_for('bill_pdf', bill_number=bill.bill_number) }}" class="btn btn-ghost btn-sm no-print">⬇ PDF</a>
+      {% endif %}
       <button type="button" data-action="print" class="btn btn-ghost btn-sm no-print">🖨 Print</button>
       <button type="button" data-action="download-ticket" class="btn btn-primary btn-sm no-print">⬇ Download</button>
     </div>

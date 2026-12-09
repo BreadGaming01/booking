@@ -1630,3 +1630,88 @@ textarea {
 /* Quieter scrollbar */
 ::-webkit-scrollbar-thumb { background: #3a3a3a; }
 ::-webkit-scrollbar-thumb:hover { background: var(--red); }
+
+/* Checkout, QR and billing */
+.checkout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.65fr);
+  gap: 1.5rem;
+  max-width: 1120px;
+  margin: 2rem auto 3rem;
+  padding: 0 1.25rem;
+  align-items: start;
+}
+.checkout-title { font-size: clamp(1.6rem, 3vw, 2.2rem); margin: 0.4rem 0; }
+.checkout-main { min-width: 0; }
+.checkout-aside { position: sticky; top: 90px; min-width: 0; }
+.checkout-panel {
+  background: var(--card, #171717);
+  border: 1px solid var(--border, #2a2a2a);
+  border-radius: 16px;
+  padding: 1.25rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.75rem; }
+.panel-label { font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gray, #999); font-weight: 700; }
+.checkout-amount { font-size: 2rem; font-weight: 800; line-height: 1.1; color: #fff; }
+.checkout-amount small { font-size: 0.9rem; font-weight: 700; color: var(--red, #e50914); }
+.checkout-trust { display: flex; flex-direction: column; gap: 0.3rem; margin-top: 1rem; font-size: 0.75rem; color: var(--gray, #999); }
+.summary-card {
+  background: var(--card, #171717);
+  border: 1px solid var(--border, #2a2a2a);
+  border-radius: 14px;
+  padding: 0.9rem 1.1rem;
+  margin: 1rem 0;
+}
+.summary-row { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border, #2a2a2a); font-size: 0.9rem; }
+.summary-row:last-child { border-bottom: 0; }
+.summary-row span { color: var(--gray, #999); }
+.summary-row strong { text-align: right; }
+.summary-total { font-size: 1.05rem; }
+.summary-total strong { color: var(--red, #e50914); }
+.qr-frame { background: #fff; padding: 12px; border-radius: 12px; display: flex; justify-content: center; margin: 1rem 0; }
+.qr-frame img { display: block; width: 100%; max-width: 260px; height: auto; }
+.qr-hint { font-size: 0.78rem; color: var(--gray, #999); line-height: 1.45; margin: 0.35rem 0 0.85rem; }
+.copy-row { display: flex; gap: 0.5rem; align-items: center; }
+.copy-row .form-control { flex: 1; min-width: 0; }
+.qr-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.6rem; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--border, #2a2a2a); border-radius: 14px; background: var(--card, #171717); }
+.data-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.data-table th, .data-table td { padding: 0.7rem 0.8rem; text-align: left; border-bottom: 1px solid var(--border, #2a2a2a); white-space: nowrap; }
+.data-table th { font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gray, #999); }
+.data-table tr:last-child td { border-bottom: 0; }
+.empty-state { text-align: center; padding: 3rem 1rem; border: 1px dashed var(--border, #2a2a2a); border-radius: 16px; }
+.empty-icon { font-size: 2.5rem; margin-bottom: 0.5rem; }
+.page-head { max-width: 1120px; margin: 2rem auto 1rem; padding: 0 1.25rem; }
+.page-title { font-size: clamp(1.6rem, 3vw, 2.1rem); margin: 0.35rem 0; }
+@media (max-width: 860px) {
+  .checkout-grid { grid-template-columns: 1fr; margin-top: 1.25rem; }
+  .checkout-aside { position: static; }
+}
+
+/* Billing list */
+.bills-shell { max-width: 1120px; margin: 0 auto 3rem; padding: 0 1.25rem; }
+.bills-shell .table-wrap { margin: 0; }
+
+@media (max-width: 720px) {
+  .bills-shell .table-wrap { border: 0; background: transparent; overflow: visible; }
+  .bills-shell .data-table,
+  .bills-shell .data-table tbody,
+  .bills-shell .data-table tr,
+  .bills-shell .data-table td { display: block; width: 100%; }
+  .bills-shell .data-table thead { display: none; }
+  .bills-shell .data-table tr {
+    border: 1px solid var(--border); border-radius: 14px;
+    background: var(--card); margin-bottom: 0.85rem; padding: 0.35rem 0.25rem;
+  }
+  .bills-shell .data-table td {
+    display: flex; justify-content: space-between; gap: 1rem;
+    border: 0; padding: 0.45rem 0.85rem; white-space: normal; text-align: right;
+  }
+  .bills-shell .data-table td::before {
+    content: attr(data-label); color: var(--gray); font-size: 0.72rem;
+    letter-spacing: 0.06em; text-transform: uppercase; text-align: left;
+  }
+  .bills-shell .data-table td:last-child { justify-content: flex-end; padding-top: 0.3rem; }
+  .bills-shell .data-table td:last-child::before { content: none; }
+}

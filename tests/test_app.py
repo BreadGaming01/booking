@@ -27,6 +27,7 @@ def test_public_pages_render(client):
         assert response.status_code == 200, path
     assert client.get("/movie/9999").status_code == 404
     assert client.get("/healthz").get_json()["status"] == "ok"
+    assert f"v{application.APP_VERSION}" in client.get("/").get_data(as_text=True)
 
 
 def test_security_headers(client):
@@ -152,7 +153,10 @@ def test_booking_payment_and_cancel_flow(app, client):
         },
     )
     assert paid.status_code == 302
-    assert paid.headers["Location"].endswith(f"/ticket/{booking_id}")
+    assert "/bill/" in paid.headers["Location"]
+    bill_page = client.get(paid.headers["Location"])
+    assert bill_page.status_code == 200
+    assert b"TOTAL PAID" in bill_page.data
     assert next(b for b in read_db(app)["bookings"] if b["booking_id"] == booking_id)["payment_status"] == "paid"
 
     ticket = client.get(f"/ticket/{booking_id}")
@@ -690,7 +694,7 @@ def test_csrf_without_cookies_explains_the_problem(app):
 def test_healthz_reports_build_and_session_config(client):
     data = client.get("/healthz").get_json()
     assert data["status"] == "ok"
-    assert data["version"] == "2.5.0"
+    assert data["version"] == "2.6.0"
     assert data["auto_confirm_tickets"] is True
     assert data["session_lifetime_days"] == 30
     assert data["remember_lifetime_days"] == 365
@@ -742,6 +746,14 @@ def test_admin_settings_can_switch_to_sandbox(app, client):
             "csrf_token": csrf,
             "cfb_base_url": "https://cfb.com",
             "payment_mode": "sandbox",
+            "business_name": "Chaddinox Cinema",
+            "business_address": "",
+            "business_phone": "",
+            "business_email": "",
+            "business_tax_id": "",
+            "tax_rate": "0",
+            "bill_prefix": "INV",
+            "bill_footer": "Thank you for choosing Chaddinox.",
         },
     )
     assert response.status_code == 302

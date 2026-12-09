@@ -4,17 +4,67 @@
 
 <div class="page-header">
   <div>
-    <h1 class="page-title">⚙️ CFB Payment Settings</h1>
-    <p class="page-subtitle">Configure your CFB payment gateway credentials</p>
+    <h1 class="page-title">⚙️ Business &amp; Payment Settings</h1>
+    <p class="page-subtitle">Business details, tax, receipts and CFB gateway credentials</p>
   </div>
 </div>
 
 <div class="settings-col">
   <div class="card mb-3">
-    <div class="card-header">🔑 API Configuration</div>
+    <div class="card-header">🏢 Business, Billing &amp; CFB API</div>
     <div class="card-body">
       <form method="POST" action="{{ url_for('admin_settings') }}" data-busy>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <h3 style="margin:0 0 0.75rem;font-size:0.95rem;">Business details (printed on every bill)</h3>
+        <div class="form-group">
+          <label class="form-label" for="business_name">Business name</label>
+          <input class="form-control" id="business_name" type="text" name="business_name"
+            value="{{ settings.get('business_name','Chaddinox Cinema') }}" maxlength="80" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="business_address">Address</label>
+          <textarea class="form-control" id="business_address" name="business_address" rows="2" maxlength="200">{{ settings.get('business_address','') }}</textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="business_phone">Phone</label>
+            <input class="form-control" id="business_phone" type="text" name="business_phone"
+              value="{{ settings.get('business_phone','') }}" maxlength="20">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="business_email">Email</label>
+            <input class="form-control" id="business_email" type="email" name="business_email"
+              value="{{ settings.get('business_email','') }}" maxlength="120">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="business_tax_id">Tax ID</label>
+            <input class="form-control" id="business_tax_id" type="text" name="business_tax_id"
+              value="{{ settings.get('business_tax_id','') }}" maxlength="40">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tax_rate">Tax rate (% included)</label>
+            <input class="form-control" id="tax_rate" type="number" name="tax_rate" min="0" max="100" step="0.01"
+              value="{{ settings.get('tax_rate',0) }}">
+            <p class="form-hint">Prices are tax-inclusive. 0 hides the tax line.</p>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="bill_prefix">Bill prefix</label>
+            <input class="form-control" id="bill_prefix" type="text" name="bill_prefix"
+              value="{{ settings.get('bill_prefix','INV') }}" maxlength="10" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="bill_footer">Bill footer</label>
+            <input class="form-control" id="bill_footer" type="text" name="bill_footer"
+              value="{{ settings.get('bill_footer','Thank you for choosing Chaddinox.') }}" maxlength="200">
+          </div>
+        </div>
+
+        <h3 style="margin:1.25rem 0 0.75rem;font-size:0.95rem;">CFB payment API</h3>
         <div class="form-group">
           <label class="form-label" for="cfb_base_url">CFB Base URL</label>
           <input class="form-control" id="cfb_base_url" type="url" name="cfb_base_url"
@@ -46,6 +96,21 @@
             <label class="form-check">
               <input type="checkbox" name="clear_token" id="clear_token">
               <span for="clear_token">Remove the stored token (disables live payments)</span>
+            </label>
+          </div>
+        {% endif %}
+        <div class="form-group">
+          <label class="form-label" for="cfb_webhook_secret">Webhook signing secret (optional)</label>
+          <input class="form-control" id="cfb_webhook_secret" type="password" name="cfb_webhook_secret"
+            value="" placeholder="{% if settings.get('cfb_webhook_secret') %}A secret is saved — leave blank to keep it{% else %}Used to validate X-CFB-Signature callbacks{% endif %}"
+            autocomplete="new-password">
+          <p class="form-hint">Leave blank if CFB does not sign callbacks. Every callback is still verified with /api/pay/verify.</p>
+        </div>
+        {% if settings.get('cfb_webhook_secret') %}
+          <div class="form-group">
+            <label class="form-check">
+              <input type="checkbox" name="clear_webhook_secret" id="clear_webhook_secret">
+              <span for="clear_webhook_secret">Remove the stored webhook secret</span>
             </label>
           </div>
         {% endif %}

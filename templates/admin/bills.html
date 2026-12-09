@@ -1,0 +1,47 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Bills{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">🧾 All Bills</h1>
+    <p class="page-subtitle">{{ bills|length }} bill(s) issued after verified payments</p>
+  </div>
+</div>
+
+{% if bills %}
+<div class="table-wrapper">
+  <table>
+    <thead>
+      <tr><th>Bill No</th><th>Date</th><th>Customer</th><th>Booking</th><th>Amount</th><th>Tax</th><th>Status</th><th>Actions</th></tr>
+    </thead>
+    <tbody>
+      {% for bill in bills %}
+      <tr>
+        <td><strong>{{ bill.bill_number }}</strong></td>
+        <td style="font-size:0.78rem;color:var(--gray);">{{ bill.paid_at[:16] if bill.paid_at else bill.created_at[:16] }}</td>
+        <td>
+          <div style="font-size:0.85rem;">{{ bill.customer_name }}</div>
+          {% if bill.customer_contact %}<div style="font-size:0.75rem;color:var(--gray);">{{ bill.customer_contact }}</div>{% endif %}
+        </td>
+        <td><code style="font-size:0.78rem;color:var(--red);">{{ bill.booking_code }}</code></td>
+        <td style="font-weight:600;">{{ "%.2f"|format(bill.total_amount) }} {{ bill.currency }}</td>
+        <td style="font-size:0.8rem;color:var(--gray);">{{ "%.2f"|format(bill.tax_amount) }}</td>
+        <td><span class="badge badge-green">Paid</span></td>
+        <td>
+          <a class="btn btn-ghost btn-sm" href="{{ url_for('bill_view', bill_number=bill.bill_number) }}">View</a>
+          <a class="btn btn-ghost btn-sm" href="{{ url_for('bill_pdf', bill_number=bill.bill_number) }}">PDF</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state">
+  <div class="empty-icon">🧾</div>
+  <h3>No bills yet</h3>
+  <p>Bills appear here automatically after a payment is verified.</p>
+</div>
+{% endif %}
+{% endblock %}
